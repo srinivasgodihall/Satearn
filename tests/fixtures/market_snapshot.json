@@ -1,0 +1,26 @@
+{
+  "fetched_at": "2026-04-24T12:00:00Z",
+  "source": "fixture_snapshot",
+  "market_count": 1,
+  "markets": [
+    {
+      "market_id": "snapshot-macro-001",
+      "title": "Will the Fed cut rates in June 2026?",
+      "description": "Binary market on a June 2026 rate cut.",
+      "category": "macro",
+      "end_time": "2026-06-17T19:00:00Z",
+      "resolution_source": "FOMC statement",
+      "rules_text": "Resolves YES if the target range is lower after the June 2026 meeting.",
+      "settlement_notes": "Uses the official FOMC statement only.",
+      "yes_bid": 0.44,
+      "yes_ask": 0.47,
+      "no_bid": 0.50,
+      "no_ask": 0.53,
+      "liquidity": 145000.0,
+      "volume": 720000.0,
+      "tags": ["macro", "fed", "rates"],
+      "observed_at": "2026-04-24T12:00:00Z",
+      "resolved_outcome": null
+    }
+  ]
+}

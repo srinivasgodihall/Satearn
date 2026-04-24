@@ -1,0 +1,67 @@
+[
+  {
+    "market": "condition-btc",
+    "asset_id": "yes-token-btc",
+    "timestamp": "1713956400",
+    "hash": "book-btc-yes",
+    "bids": [
+      { "price": "0.43", "size": "1250" }
+    ],
+    "asks": [
+      { "price": "0.45", "size": "1500" }
+    ],
+    "min_order_size": "1",
+    "tick_size": "0.01",
+    "neg_risk": false,
+    "last_trade_price": "0.44"
+  },
+  {
+    "market": "condition-btc",
+    "asset_id": "no-token-btc",
+    "timestamp": "1713956400",
+    "hash": "book-btc-no",
+    "bids": [
+      { "price": "0.55", "size": "1300" }
+    ],
+    "asks": [
+      { "price": "0.57", "size": "1450" }
+    ],
+    "min_order_size": "1",
+    "tick_size": "0.01",
+    "neg_risk": false,
+    "last_trade_price": "0.56"
+  },
+  {
+    "market": "condition-budget",
+    "asset_id": "yes-token-budget",
+    "timestamp": "1713956400",
+    "hash": "book-budget-yes",
+    "bids": [
+      { "price": "0.65", "size": "900" }
+    ],
+    "asks": [
+      { "price": "0.67", "size": "1100" }
+    ],
+    "min_order_size": "1",
+    "tick_size": "0.01",
+    "neg_risk": false,
+    "last_trade_price": "0.66"
+  },
+  {
+    "market": "condition-budget",
+    "asset_id": "no-token-budget",
+    "timestamp": "1713956400",
+    "hash": "book-budget-no",
+    "bids": [
+      { "price": "0.33", "size": "950" }
+    ],
+    "asks": [
+      { "price": "0.35", "size": "1050" }
+    ],
+    "min_order_size": "1",
+    "tick_size": "0.01",
+    "neg_risk": false,
+    "last_trade_price": "0.34"
+  }
+]
+

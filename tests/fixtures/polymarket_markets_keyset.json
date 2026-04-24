@@ -1,0 +1,83 @@
+{
+  "markets": [
+    {
+      "id": 101,
+      "question": "Will Bitcoin close above $100,000 on June 30, 2026?",
+      "description": "This market resolves to YES if BTC/USD closes above 100,000 on Coinbase by June 30, 2026.",
+      "resolutionSource": "Coinbase BTC/USD daily close",
+      "endDate": "2026-06-30T23:59:00Z",
+      "endDateIso": "2026-06-30T23:59:00Z",
+      "category": "Crypto",
+      "liquidity": "150000.25",
+      "liquidityNum": 150000.25,
+      "volume": "980000.75",
+      "volumeNum": 980000.75,
+      "outcomes": "[\"Yes\",\"No\"]",
+      "outcomePrices": "[\"0.44\",\"0.56\"]",
+      "active": true,
+      "closed": false,
+      "archived": false,
+      "enableOrderBook": true,
+      "acceptingOrders": true,
+      "clobTokenIds": "[\"yes-token-btc\",\"no-token-btc\"]",
+      "bestBid": 0.43,
+      "bestAsk": 0.45,
+      "tags": [
+        { "label": "bitcoin", "slug": "bitcoin" },
+        { "label": "crypto", "slug": "crypto" }
+      ],
+      "events": [
+        {
+          "title": "Bitcoin milestone markets",
+          "description": "Binary market on whether Bitcoin closes above 100,000 on the specified date.",
+          "resolutionSource": "Coinbase BTC/USD daily close",
+          "endDate": "2026-06-30T23:59:00Z",
+          "category": "Crypto",
+          "subcategory": "Bitcoin",
+          "tags": [
+            { "label": "markets", "slug": "markets" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "202",
+      "question": "Will parliament pass the coalition budget before February 28, 2026?",
+      "description": "This market resolves to YES if parliament officially passes the coalition budget before the deadline.",
+      "resolutionSource": "Official parliamentary vote tally",
+      "endDate": "2026-02-28T23:00:00Z",
+      "category": "Politics",
+      "liquidity": "64000",
+      "volume": "215000",
+      "outcomes": "[\"Yes\",\"No\"]",
+      "outcomePrices": "[\"0.66\",\"0.34\"]",
+      "active": true,
+      "closed": false,
+      "archived": false,
+      "enableOrderBook": true,
+      "acceptingOrders": true,
+      "clobTokenIds": "[\"yes-token-budget\",\"no-token-budget\"]",
+      "bestBid": 0.65,
+      "bestAsk": 0.67,
+      "tags": [
+        { "label": "parliament", "slug": "parliament" },
+        { "label": "budget", "slug": "budget" }
+      ],
+      "events": [
+        {
+          "title": "Coalition budget vote",
+          "description": "Only the final parliamentary vote counts.",
+          "resolutionSource": "Official parliamentary vote tally",
+          "endDate": "2026-02-28T23:00:00Z",
+          "category": "Politics",
+          "subcategory": "Government",
+          "tags": [
+            { "label": "europe", "slug": "europe" }
+          ]
+        }
+      ]
+    }
+  ],
+  "next_cursor": "cursor_2"
+}
+
