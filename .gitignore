@@ -1,2 +1,6 @@
 target/
-
+.env
+data/snapshots/*.json
+data/signals/*.json
+data/*.sqlite
+data/*.sqlite-*

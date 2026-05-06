@@ -13,6 +13,8 @@ pub struct RiskLimits {
     pub max_total_open_positions: usize,
     pub min_market_liquidity: f64,
     pub min_edge_threshold: f64,
+    pub require_valid_quote: bool,
+    pub max_side_spread: Option<f64>,
 }
 
 impl Default for RiskLimits {
@@ -23,6 +25,8 @@ impl Default for RiskLimits {
             max_total_open_positions: 12,
             min_market_liquidity: 10_000.0,
             min_edge_threshold: 0.03,
+            require_valid_quote: true,
+            max_side_spread: Some(0.25),
         }
     }
 }
@@ -245,6 +249,29 @@ impl RiskEngine {
                 "market liquidity {:.0} is below minimum {:.0}",
                 market.liquidity, self.limits.min_market_liquidity
             ));
+        }
+
+        if self.limits.require_valid_quote && !market.has_valid_quote() {
+            return Err(format!(
+                "quote failed sanity checks{}",
+                market
+                    .quote_warning()
+                    .map(|warning| format!(": {warning}"))
+                    .unwrap_or_default()
+            ));
+        }
+
+        if let Some(max_side_spread) = self.limits.max_side_spread {
+            match market.max_side_spread() {
+                Some(spread) if spread <= max_side_spread => {}
+                Some(spread) => {
+                    return Err(format!(
+                        "max side spread {:.3} exceeds limit {:.3}",
+                        spread, max_side_spread
+                    ));
+                }
+                None => return Err("quote spread is unavailable".to_string()),
+            }
         }
 
         if decision.selected_edge < self.limits.min_edge_threshold {

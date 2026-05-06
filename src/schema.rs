@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
 use thiserror::Error;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MarketCategory {
     Crypto,
@@ -118,6 +118,23 @@ impl fmt::Display for BinarySide {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuoteQuality {
+    pub source: String,
+    #[serde(default)]
+    pub has_valid_book: bool,
+    #[serde(default)]
+    pub yes_spread: Option<f64>,
+    #[serde(default)]
+    pub no_spread: Option<f64>,
+    #[serde(default)]
+    pub combined_ask: Option<f64>,
+    #[serde(default)]
+    pub combined_bid: Option<f64>,
+    #[serde(default)]
+    pub warning: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Market {
     pub market_id: String,
     pub title: String,
@@ -146,6 +163,8 @@ pub struct Market {
     pub observed_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub resolved_outcome: Option<MarketOutcome>,
+    #[serde(default)]
+    pub quote: Option<QuoteQuality>,
 }
 
 impl Market {
@@ -182,6 +201,44 @@ impl Market {
         }
     }
 
+    pub fn yes_spread(&self) -> Option<f64> {
+        price_spread(self.yes_bid, self.yes_ask)
+    }
+
+    pub fn no_spread(&self) -> Option<f64> {
+        price_spread(self.no_bid, self.no_ask)
+    }
+
+    pub fn max_side_spread(&self) -> Option<f64> {
+        match (self.yes_spread(), self.no_spread()) {
+            (Some(yes), Some(no)) => Some(yes.max(no)),
+            (Some(yes), None) => Some(yes),
+            (None, Some(no)) => Some(no),
+            (None, None) => None,
+        }
+    }
+
+    pub fn combined_ask(&self) -> Option<f64> {
+        valid_price(self.yes_ask).and_then(|yes| valid_price(self.no_ask).map(|no| yes + no))
+    }
+
+    pub fn combined_bid(&self) -> Option<f64> {
+        valid_price(self.yes_bid).and_then(|yes| valid_price(self.no_bid).map(|no| yes + no))
+    }
+
+    pub fn has_valid_quote(&self) -> bool {
+        self.quote
+            .as_ref()
+            .map(|quote| quote.has_valid_book)
+            .unwrap_or_else(|| quote_sanity_check(self))
+    }
+
+    pub fn quote_warning(&self) -> Option<&str> {
+        self.quote
+            .as_ref()
+            .and_then(|quote| quote.warning.as_deref())
+    }
+
     pub fn with_category(mut self, category: MarketCategory) -> Self {
         self.category = Some(category);
         self
@@ -212,4 +269,25 @@ fn midpoint(bid: f64, ask: f64) -> f64 {
     } else {
         bid.max(ask).clamp(0.0, 1.0)
     }
+}
+
+fn valid_price(price: f64) -> Option<f64> {
+    (price.is_finite() && (0.0..=1.0).contains(&price)).then_some(price)
+}
+
+fn price_spread(bid: f64, ask: f64) -> Option<f64> {
+    let bid = valid_price(bid)?;
+    let ask = valid_price(ask)?;
+    (ask >= bid).then_some(ask - bid)
+}
+
+fn quote_sanity_check(market: &Market) -> bool {
+    market.yes_spread().is_some()
+        && market.no_spread().is_some()
+        && market
+            .combined_ask()
+            .is_some_and(|combined| combined <= 1.25)
+        && market
+            .combined_bid()
+            .is_some_and(|combined| combined >= 0.75)
 }

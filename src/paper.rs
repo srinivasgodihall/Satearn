@@ -4,6 +4,7 @@ use crate::{
     predictors::PredictorRegistry,
     rules::RuleParser,
     schema::{Market, MarketCategory, MarketOutcome},
+    signals::SignalBook,
     strategy::{StrategyConfig, StrategyEngine, TradeAction},
 };
 use anyhow::{bail, Result};
@@ -15,6 +16,7 @@ pub struct SimulationConfig {
     pub starting_bankroll: f64,
     pub strategy: StrategyConfig,
     pub risk: RiskLimits,
+    pub signal_book: Option<SignalBook>,
 }
 
 impl Default for SimulationConfig {
@@ -23,6 +25,7 @@ impl Default for SimulationConfig {
             starting_bankroll: 10_000.0,
             strategy: StrategyConfig::default(),
             risk: RiskLimits::default(),
+            signal_book: None,
         }
     }
 }
@@ -70,10 +73,15 @@ pub struct PaperTrader {
 
 impl PaperTrader {
     pub fn new(config: SimulationConfig) -> Self {
+        let predictors = match config.signal_book {
+            Some(signal_book) => PredictorRegistry::default().with_signal_book(signal_book),
+            None => PredictorRegistry::default(),
+        };
+
         Self {
             starting_bankroll: config.starting_bankroll,
             classifier: MarketClassifier::default(),
-            predictors: PredictorRegistry::default(),
+            predictors,
             strategy: StrategyEngine::new(config.strategy),
             risk: RiskEngine::new(config.risk),
         }

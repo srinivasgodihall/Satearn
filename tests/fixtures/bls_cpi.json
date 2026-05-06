@@ -1,0 +1,24 @@
+{
+  "status": "REQUEST_SUCCEEDED",
+  "Results": {
+    "series": [
+      {
+        "seriesID": "CUUR0000SA0",
+        "data": [
+          {
+            "year": "2026",
+            "period": "M03",
+            "periodName": "March",
+            "value": "321.000"
+          },
+          {
+            "year": "2025",
+            "period": "M03",
+            "periodName": "March",
+            "value": "312.000"
+          }
+        ]
+      }
+    ]
+  }
+}

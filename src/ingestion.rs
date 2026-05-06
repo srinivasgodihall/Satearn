@@ -111,6 +111,7 @@ impl TryFrom<CsvMarketRecord> for Market {
             tags: split_tags(record.tags),
             observed_at: record.observed_at,
             resolved_outcome: parse_optional_outcome(record.resolved_outcome.as_deref())?,
+            quote: None,
         })
     }
 }

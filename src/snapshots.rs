@@ -3,9 +3,9 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::File,
+    fs::{self, File},
     io::{BufReader, BufWriter, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -56,9 +56,49 @@ impl MarketSnapshot {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct SnapshotSummary {
+    pub path: PathBuf,
+    pub fetched_at: DateTime<Utc>,
+    pub source: String,
+    pub market_count: usize,
+}
+
+pub fn list_snapshot_summaries(directory: &Path) -> Result<Vec<SnapshotSummary>> {
+    let mut summaries = Vec::new();
+
+    if !directory.exists() {
+        return Ok(summaries);
+    }
+
+    for entry in fs::read_dir(directory)
+        .with_context(|| format!("failed to read snapshot directory {}", directory.display()))?
+    {
+        let path = entry
+            .with_context(|| format!("failed to read entry in {}", directory.display()))?
+            .path();
+
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            continue;
+        }
+
+        if let Ok(snapshot) = MarketSnapshot::read_path(&path) {
+            summaries.push(SnapshotSummary {
+                path,
+                fetched_at: snapshot.fetched_at,
+                source: snapshot.source,
+                market_count: snapshot.market_count,
+            });
+        }
+    }
+
+    summaries.sort_by(|left, right| right.fetched_at.cmp(&left.fetched_at));
+    Ok(summaries)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::MarketSnapshot;
+    use super::{list_snapshot_summaries, MarketSnapshot};
     use crate::schema::Market;
     use chrono::{TimeZone, Utc};
     use std::{fs, path::PathBuf, time::SystemTime};
@@ -89,6 +129,7 @@ mod tests {
                     .unwrap(),
             ),
             resolved_outcome: None,
+            quote: None,
         }
     }
 
@@ -118,5 +159,42 @@ mod tests {
         assert_eq!(loaded.markets[0].market_id, "snapshot-market");
 
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn snapshot_summaries_list_newest_first_and_skip_invalid_files() {
+        let unique = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory =
+            PathBuf::from(std::env::temp_dir()).join(format!("satearn_snapshot_list_{unique}"));
+        fs::create_dir_all(&directory).unwrap();
+
+        let older = MarketSnapshot::new(
+            "fixture",
+            Utc.with_ymd_and_hms(2026, 4, 24, 12, 0, 0)
+                .single()
+                .unwrap(),
+            vec![sample_market()],
+        );
+        let newer = MarketSnapshot::new(
+            "fixture",
+            Utc.with_ymd_and_hms(2026, 4, 25, 12, 0, 0)
+                .single()
+                .unwrap(),
+            vec![sample_market(), sample_market()],
+        );
+
+        older.write_path(&directory.join("older.json")).unwrap();
+        newer.write_path(&directory.join("newer.json")).unwrap();
+        fs::write(directory.join("not_a_snapshot.json"), "{}").unwrap();
+
+        let summaries = list_snapshot_summaries(&directory).unwrap();
+        assert_eq!(summaries.len(), 2);
+        assert_eq!(summaries[0].market_count, 2);
+        assert_eq!(summaries[1].market_count, 1);
+
+        fs::remove_dir_all(directory).unwrap();
     }
 }

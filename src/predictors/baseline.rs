@@ -1,7 +1,10 @@
 use crate::{
+    calibration::{CalibrationProfile, ProbabilityCalibrator},
+    features::{CategoryFeatures, FeatureBuilder},
     predictors::{Prediction, Predictor, PredictorRegistry},
     rules::ParsedRuleMetadata,
     schema::{Market, MarketCategory},
+    signals::SignalBook,
 };
 use std::sync::Arc;
 
@@ -30,7 +33,7 @@ impl HeuristicPredictor {
     fn crypto() -> Self {
         Self {
             category: MarketCategory::Crypto,
-            name: "crypto_baseline",
+            name: "crypto_calibrated_v2",
             profile: PredictorProfile {
                 favorite_push: 0.04,
                 decisive_push: 0.03,
@@ -49,7 +52,7 @@ impl HeuristicPredictor {
     fn politics() -> Self {
         Self {
             category: MarketCategory::Politics,
-            name: "politics_baseline",
+            name: "politics_calibrated_v2",
             profile: PredictorProfile {
                 favorite_push: 0.05,
                 decisive_push: 0.03,
@@ -68,7 +71,7 @@ impl HeuristicPredictor {
     fn sports() -> Self {
         Self {
             category: MarketCategory::Sports,
-            name: "sports_baseline",
+            name: "sports_calibrated_v2",
             profile: PredictorProfile {
                 favorite_push: 0.05,
                 decisive_push: 0.03,
@@ -87,7 +90,7 @@ impl HeuristicPredictor {
     fn macro_events() -> Self {
         Self {
             category: MarketCategory::Macro,
-            name: "macro_baseline",
+            name: "macro_calibrated_v2",
             profile: PredictorProfile {
                 favorite_push: 0.04,
                 decisive_push: 0.03,
@@ -114,7 +117,7 @@ impl HeuristicPredictor {
     fn misc() -> Self {
         Self {
             category: MarketCategory::Misc,
-            name: "misc_baseline",
+            name: "misc_calibrated_v2",
             profile: PredictorProfile {
                 favorite_push: 0.03,
                 decisive_push: 0.02,
@@ -141,7 +144,16 @@ impl Predictor for HeuristicPredictor {
     }
 
     fn predict(&self, market: &Market, rules: &ParsedRuleMetadata) -> Prediction {
-        heuristic_predict(self, market, rules)
+        heuristic_predict(self, market, rules, None)
+    }
+
+    fn predict_with_signals(
+        &self,
+        market: &Market,
+        rules: &ParsedRuleMetadata,
+        signals: Option<&SignalBook>,
+    ) -> Prediction {
+        heuristic_predict(self, market, rules, signals)
     }
 }
 
@@ -160,20 +172,19 @@ fn heuristic_predict(
     predictor: &HeuristicPredictor,
     market: &Market,
     rules: &ParsedRuleMetadata,
+    signals: Option<&SignalBook>,
 ) -> Prediction {
-    let mut prob = market.normalized_implied_yes();
+    let features = FeatureBuilder::build(market, rules);
+    let mut prob = features.implied_yes;
     let text = normalize_text(&market.text_blob());
     let tokens = tokenize(&text);
-    let horizon_hours = (market.end_time - market.effective_observed_at())
-        .num_hours()
-        .max(0) as f64;
-    let horizon_days = horizon_hours / 24.0;
+    let horizon_days = features.horizon_days;
     let combined_spread =
-        (market.yes_ask - market.yes_bid).abs() + (market.no_ask - market.no_bid).abs();
+        features.yes_spread.unwrap_or_default() + features.no_spread.unwrap_or_default();
     let mut confidence = predictor.profile.confidence_floor;
     let mut rationale = vec![format!("base {:.3} from normalized midpoint odds", prob)];
 
-    if market.liquidity < 25_000.0 {
+    if features.liquidity < 25_000.0 {
         prob = shrink_toward_even(prob, predictor.profile.low_liquidity_shrink);
         confidence -= 0.05;
         rationale.push("low liquidity shrinks the forecast toward 50/50".to_string());
@@ -210,7 +221,7 @@ fn heuristic_predict(
 
     if rules.has_official_source
         && horizon_days <= predictor.profile.long_horizon_days
-        && market.liquidity >= 35_000.0
+        && features.liquidity >= 35_000.0
     {
         if prob > 0.55 {
             prob = (prob + predictor.profile.favorite_push).clamp(0.02, 0.98);
@@ -251,6 +262,33 @@ fn heuristic_predict(
         confidence += 0.02;
     }
 
+    let (feature_delta, feature_confidence, feature_note) = category_feature_adjustment(&features);
+    if feature_delta.abs() > 0.0 {
+        prob = (prob + feature_delta).clamp(0.01, 0.99);
+        confidence += feature_confidence;
+        rationale.push(feature_note);
+    }
+
+    if let Some(signals) = signals {
+        let signal_impact = signals.impact_for_market(market);
+        if signal_impact.matched_signals > 0 {
+            prob = (prob + signal_impact.probability_delta).clamp(0.01, 0.99);
+            confidence += signal_impact.confidence_delta;
+            rationale.push(format!(
+                "external signals matched {} source observation(s) for net p_yes adjustment {:+.3}",
+                signal_impact.matched_signals, signal_impact.probability_delta
+            ));
+            rationale.extend(signal_impact.notes);
+        }
+    }
+
+    let calibration =
+        ProbabilityCalibrator::new(CalibrationProfile::for_category(predictor.category));
+    let calibrated = calibration.calibrate_yes(prob, &features);
+    prob = calibrated.probability;
+    confidence += calibrated.confidence_delta;
+    rationale.extend(calibrated.notes);
+
     confidence = confidence.clamp(0.15, 0.95);
 
     Prediction::new(
@@ -259,6 +297,98 @@ fn heuristic_predict(
         confidence,
         format!("{}: {}", predictor.name(), rationale.join("; ")),
     )
+}
+
+fn category_feature_adjustment(features: &crate::features::MarketFeatures) -> (f64, f64, String) {
+    match &features.category_features {
+        CategoryFeatures::Crypto(crypto) => {
+            if crypto.mentions_price_target {
+                (
+                    -0.015,
+                    -0.02,
+                    "crypto price-target feature penalizes noisy threshold market".to_string(),
+                )
+            } else if crypto.mentions_etf_or_sec || crypto.mentions_airdrop_or_launch {
+                (
+                    0.010,
+                    0.01,
+                    "crypto catalyst feature adds modest conviction".to_string(),
+                )
+            } else {
+                (0.0, 0.0, String::new())
+            }
+        }
+        CategoryFeatures::Politics(politics) => {
+            if politics.mentions_polling {
+                (
+                    -0.010,
+                    -0.02,
+                    "politics polling feature reduces conviction".to_string(),
+                )
+            } else if politics.mentions_certification || politics.mentions_election {
+                (
+                    0.008,
+                    0.01,
+                    "politics official-election feature adds modest conviction".to_string(),
+                )
+            } else {
+                (0.0, 0.0, String::new())
+            }
+        }
+        CategoryFeatures::Sports(sports) => {
+            if sports.mentions_season_or_series {
+                (
+                    -0.010,
+                    -0.01,
+                    "sports season/series feature reduces long-horizon conviction".to_string(),
+                )
+            } else if sports.mentions_final_or_championship || sports.mentions_team_win {
+                (
+                    0.006,
+                    0.01,
+                    "sports decisive-event feature adds modest conviction".to_string(),
+                )
+            } else {
+                (0.0, 0.0, String::new())
+            }
+        }
+        CategoryFeatures::Macro(macro_features) => {
+            if macro_features.mentions_forecast_or_consensus {
+                (
+                    -0.010,
+                    -0.01,
+                    "macro forecast feature reduces conviction".to_string(),
+                )
+            } else if macro_features.mentions_inflation_or_cpi
+                || macro_features.mentions_rates_or_fed
+            {
+                (
+                    0.006,
+                    0.01,
+                    "macro official-release feature adds modest conviction".to_string(),
+                )
+            } else {
+                (0.0, 0.0, String::new())
+            }
+        }
+        CategoryFeatures::Misc(misc) => {
+            if misc.mentions_rumor_language {
+                (
+                    -0.015,
+                    -0.02,
+                    "misc rumor-language feature reduces conviction".to_string(),
+                )
+            } else if misc.mentions_court_or_legal || misc.mentions_official_announcement {
+                (
+                    0.006,
+                    0.01,
+                    "misc objective-resolution feature adds modest conviction".to_string(),
+                )
+            } else {
+                (0.0, 0.0, String::new())
+            }
+        }
+    }
 }
 
 fn shrink_toward_even(probability: f64, factor: f64) -> f64 {

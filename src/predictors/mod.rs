@@ -3,6 +3,7 @@ pub mod baseline;
 use crate::{
     rules::ParsedRuleMetadata,
     schema::{Market, MarketCategory},
+    signals::SignalBook,
 };
 use std::{collections::HashMap, sync::Arc};
 
@@ -37,12 +38,22 @@ pub trait Predictor: Send + Sync {
     fn name(&self) -> &'static str;
     fn category(&self) -> MarketCategory;
     fn predict(&self, market: &Market, rules: &ParsedRuleMetadata) -> Prediction;
+
+    fn predict_with_signals(
+        &self,
+        market: &Market,
+        rules: &ParsedRuleMetadata,
+        _signals: Option<&SignalBook>,
+    ) -> Prediction {
+        self.predict(market, rules)
+    }
 }
 
 #[derive(Clone)]
 pub struct PredictorRegistry {
     predictors: HashMap<MarketCategory, Arc<dyn Predictor>>,
     fallback: Arc<dyn Predictor>,
+    signal_book: Option<Arc<SignalBook>>,
 }
 
 impl PredictorRegistry {
@@ -50,7 +61,13 @@ impl PredictorRegistry {
         Self {
             predictors: HashMap::new(),
             fallback,
+            signal_book: None,
         }
+    }
+
+    pub fn with_signal_book(mut self, signal_book: SignalBook) -> Self {
+        self.signal_book = Some(Arc::new(signal_book));
+        self
     }
 
     pub fn register<P>(&mut self, predictor: P)
@@ -70,7 +87,7 @@ impl PredictorRegistry {
         self.predictors
             .get(&category)
             .unwrap_or(&self.fallback)
-            .predict(market, rules)
+            .predict_with_signals(market, rules, self.signal_book.as_deref())
     }
 }
 

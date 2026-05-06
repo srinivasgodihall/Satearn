@@ -1,10 +1,11 @@
 use crate::{
-    schema::{Market, MarketCategory},
+    resolution::{ResolutionAuditRecord, ResolutionAuditStatus, ResolutionRecord},
+    schema::{Market, MarketCategory, MarketOutcome, QuoteQuality},
     snapshots::MarketSnapshot,
 };
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::{DateTime, Utc};
-use reqwest::blocking::Client;
+use reqwest::{blocking::Client, StatusCode};
 use serde::{de::Error as DeError, Deserialize, Deserializer, Serialize};
 use std::{
     collections::{BTreeSet, HashMap},
@@ -16,6 +17,8 @@ const DEFAULT_GAMMA_BASE_URL: &str = "https://gamma-api.polymarket.com";
 const DEFAULT_CLOB_BASE_URL: &str = "https://clob.polymarket.com";
 const DEFAULT_PAGE_LIMIT: usize = 500;
 const DEFAULT_BOOK_BATCH_SIZE: usize = 500;
+const RESOLUTION_WIN_PRICE_THRESHOLD: f64 = 0.99;
+const RESOLUTION_LOSS_PRICE_THRESHOLD: f64 = 0.01;
 pub const SNAPSHOT_SOURCE: &str = "polymarket_gamma_clob";
 
 #[derive(Debug, Clone)]
@@ -66,6 +69,56 @@ impl PolymarketClient {
             normalized_market_count,
             skipped_market_count: raw_market_count.saturating_sub(normalized_market_count),
             markets: normalized,
+        })
+    }
+
+    pub fn fetch_resolutions_for_market_ids(
+        &self,
+        market_ids: &[String],
+    ) -> Result<PolymarketResolutionSyncResult> {
+        let fetched_at = Utc::now();
+        let mut resolutions = Vec::new();
+        let mut unresolved_market_ids = Vec::new();
+        let mut missing_market_ids = Vec::new();
+        let mut audit = Vec::new();
+        let mut seen = BTreeSet::new();
+
+        for market_id in market_ids {
+            if !seen.insert(market_id.clone()) {
+                continue;
+            }
+
+            match self.fetch_gamma_market_by_id(market_id)? {
+                Some(raw_market) => {
+                    match infer_binary_resolution_with_audit(&raw_market, fetched_at) {
+                        (Some(resolution), audit_record) => {
+                            resolutions.push(resolution);
+                            audit.push(audit_record);
+                        }
+                        (None, audit_record) => {
+                            unresolved_market_ids.push(market_id.clone());
+                            audit.push(audit_record);
+                        }
+                    }
+                }
+                None => {
+                    missing_market_ids.push(market_id.clone());
+                    audit.push(ResolutionAuditRecord {
+                        market_id: market_id.clone(),
+                        status: ResolutionAuditStatus::Missing,
+                        detail: "Gamma market lookup returned 404".to_string(),
+                    });
+                }
+            }
+        }
+
+        Ok(PolymarketResolutionSyncResult {
+            fetched_at,
+            markets_checked: seen.len(),
+            resolutions,
+            unresolved_market_ids,
+            missing_market_ids,
+            audit,
         })
     }
 
@@ -134,6 +187,26 @@ impl PolymarketClient {
         Ok(all_markets)
     }
 
+    fn fetch_gamma_market_by_id(&self, market_id: &str) -> Result<Option<GammaMarket>> {
+        let response = self
+            .http
+            .get(format!("{}/markets/{}", self.gamma_base_url, market_id))
+            .send()
+            .with_context(|| format!("failed to fetch Polymarket market {market_id}"))?;
+
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+
+        let market = response
+            .error_for_status()
+            .with_context(|| format!("Gamma API returned an error for market {market_id}"))?
+            .json()
+            .with_context(|| format!("failed to decode Gamma API market {market_id}"))?;
+
+        Ok(Some(market))
+    }
+
     fn fetch_books_by_token(&self, token_ids: &[String]) -> Result<HashMap<String, ClobBook>> {
         let mut books = HashMap::new();
 
@@ -174,6 +247,16 @@ pub struct PolymarketSyncResult {
     pub normalized_market_count: usize,
     pub skipped_market_count: usize,
     pub markets: Vec<Market>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PolymarketResolutionSyncResult {
+    pub fetched_at: DateTime<Utc>,
+    pub markets_checked: usize,
+    pub resolutions: Vec<ResolutionRecord>,
+    pub unresolved_market_ids: Vec<String>,
+    pub missing_market_ids: Vec<String>,
+    pub audit: Vec<ResolutionAuditRecord>,
 }
 
 impl PolymarketSyncResult {
@@ -264,6 +347,7 @@ fn normalize_market(
     let category = select_category(raw_market);
     let tags = collect_tags(raw_market);
     let pricing = extract_binary_prices(raw_market, books_by_token);
+    let quote = build_quote_quality(&pricing);
     let settlement_notes = build_settlement_notes(raw_market, resolution_source.as_deref());
     let liquidity = raw_market
         .liquidity_num
@@ -292,6 +376,7 @@ fn normalize_market(
         tags,
         observed_at: Some(fetched_at),
         resolved_outcome: None,
+        quote: Some(quote),
     })
 }
 
@@ -456,6 +541,19 @@ fn extract_binary_prices(
         .no_index
         .and_then(|index| outcome_prices.get(index).copied());
 
+    let has_yes_book = yes_book.is_some();
+    let has_no_book = no_book.is_some();
+    let has_gamma_fallback = raw_market.best_bid.is_some()
+        || raw_market.best_ask.is_some()
+        || yes_mid.is_some()
+        || no_mid.is_some();
+    let source = match (has_yes_book, has_no_book, has_gamma_fallback) {
+        (true, true, _) => "clob_book",
+        (true, false, _) | (false, true, _) => "partial_clob_book",
+        (false, false, true) => "gamma_fallback",
+        (false, false, false) => "missing",
+    };
+
     BinaryPrices {
         yes_bid: yes_book
             .and_then(|book| book.best_bid())
@@ -475,6 +573,183 @@ fn extract_binary_prices(
             .and_then(|book| book.best_ask())
             .or(no_mid)
             .unwrap_or(0.0),
+        has_yes_book,
+        has_no_book,
+        source: source.to_string(),
+    }
+}
+
+#[cfg(test)]
+fn infer_binary_resolution(
+    raw_market: &GammaMarket,
+    fetched_at: DateTime<Utc>,
+) -> Option<ResolutionRecord> {
+    infer_binary_resolution_with_audit(raw_market, fetched_at).0
+}
+
+fn infer_binary_resolution_with_audit(
+    raw_market: &GammaMarket,
+    fetched_at: DateTime<Utc>,
+) -> (Option<ResolutionRecord>, ResolutionAuditRecord) {
+    let market_id = raw_market
+        .id
+        .clone()
+        .unwrap_or_else(|| "unknown".to_string());
+
+    if !raw_market.closed.unwrap_or(false) {
+        return (
+            None,
+            ResolutionAuditRecord {
+                market_id,
+                status: ResolutionAuditStatus::Open,
+                detail: "market is not closed".to_string(),
+            },
+        );
+    }
+
+    let outcomes = parse_string_array(raw_market.outcomes.as_deref());
+    let prices = parse_float_array(raw_market.outcome_prices.as_deref());
+    let Some(yes_index) = outcomes
+        .iter()
+        .position(|outcome| outcome.eq_ignore_ascii_case("yes"))
+    else {
+        return (
+            None,
+            ResolutionAuditRecord {
+                market_id,
+                status: ResolutionAuditStatus::NonBinary,
+                detail: format!("outcomes are not binary YES/NO: {}", outcomes.join("/")),
+            },
+        );
+    };
+    let Some(no_index) = outcomes
+        .iter()
+        .position(|outcome| outcome.eq_ignore_ascii_case("no"))
+    else {
+        return (
+            None,
+            ResolutionAuditRecord {
+                market_id,
+                status: ResolutionAuditStatus::NonBinary,
+                detail: format!("outcomes are not binary YES/NO: {}", outcomes.join("/")),
+            },
+        );
+    };
+    let Some(yes_price) = prices.get(yes_index).copied() else {
+        return (
+            None,
+            ResolutionAuditRecord {
+                market_id,
+                status: ResolutionAuditStatus::Ambiguous,
+                detail: "missing YES outcome price".to_string(),
+            },
+        );
+    };
+    let Some(no_price) = prices.get(no_index).copied() else {
+        return (
+            None,
+            ResolutionAuditRecord {
+                market_id,
+                status: ResolutionAuditStatus::Ambiguous,
+                detail: "missing NO outcome price".to_string(),
+            },
+        );
+    };
+    let outcome = if yes_price >= RESOLUTION_WIN_PRICE_THRESHOLD
+        && no_price <= RESOLUTION_LOSS_PRICE_THRESHOLD
+    {
+        MarketOutcome::Yes
+    } else if no_price >= RESOLUTION_WIN_PRICE_THRESHOLD
+        && yes_price <= RESOLUTION_LOSS_PRICE_THRESHOLD
+    {
+        MarketOutcome::No
+    } else {
+        return (
+            None,
+            ResolutionAuditRecord {
+                market_id,
+                status: ResolutionAuditStatus::Ambiguous,
+                detail: format!(
+                    "closed binary market has ambiguous outcome prices yes={yes_price:.6} no={no_price:.6}"
+                ),
+            },
+        );
+    };
+
+    let resolution = ResolutionRecord {
+        market_id: market_id.clone(),
+        outcome,
+        source: "polymarket_gamma_outcome_prices".to_string(),
+        resolved_at: raw_market
+            .closed_time
+            .as_deref()
+            .and_then(parse_datetime)
+            .or(Some(fetched_at)),
+        confidence: yes_price.max(no_price).clamp(0.0, 1.0),
+    };
+
+    (
+        Some(resolution),
+        ResolutionAuditRecord {
+            market_id,
+            status: ResolutionAuditStatus::Resolved,
+            detail: format!("resolved from outcome prices yes={yes_price:.6} no={no_price:.6}"),
+        },
+    )
+}
+
+fn build_quote_quality(pricing: &BinaryPrices) -> QuoteQuality {
+    let yes_spread = price_spread(pricing.yes_bid, pricing.yes_ask);
+    let no_spread = price_spread(pricing.no_bid, pricing.no_ask);
+    let combined_ask =
+        valid_price(pricing.yes_ask).and_then(|yes| valid_price(pricing.no_ask).map(|no| yes + no));
+    let combined_bid =
+        valid_price(pricing.yes_bid).and_then(|yes| valid_price(pricing.no_bid).map(|no| yes + no));
+    let mut warnings = Vec::new();
+
+    if !pricing.has_yes_book || !pricing.has_no_book {
+        warnings.push("missing complete CLOB book".to_string());
+    }
+
+    if yes_spread.is_none() {
+        warnings.push("invalid YES bid/ask".to_string());
+    }
+
+    if no_spread.is_none() {
+        warnings.push("invalid NO bid/ask".to_string());
+    }
+
+    if combined_ask.is_some_and(|value| value > 1.25) {
+        warnings.push("combined ask is far above 1.00".to_string());
+    }
+
+    if combined_bid.is_some_and(|value| value < 0.75) {
+        warnings.push("combined bid is far below 1.00".to_string());
+    }
+
+    if yes_spread
+        .into_iter()
+        .chain(no_spread)
+        .any(|spread| spread > 0.25)
+    {
+        warnings.push("wide side spread".to_string());
+    }
+
+    let has_valid_book = pricing.has_yes_book
+        && pricing.has_no_book
+        && yes_spread.is_some()
+        && no_spread.is_some()
+        && combined_ask.is_some_and(|value| value <= 1.25)
+        && combined_bid.is_some_and(|value| value >= 0.75);
+
+    QuoteQuality {
+        source: pricing.source.clone(),
+        has_valid_book,
+        yes_spread,
+        no_spread,
+        combined_ask,
+        combined_bid,
+        warning: (!warnings.is_empty()).then(|| warnings.join("; ")),
     }
 }
 
@@ -544,6 +819,7 @@ fn first_datetime<'a>(
 
 fn parse_datetime(raw: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(raw)
+        .or_else(|_| DateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S%#z"))
         .ok()
         .map(|date_time| date_time.with_timezone(&Utc))
 }
@@ -576,6 +852,9 @@ struct BinaryPrices {
     yes_ask: f64,
     no_bid: f64,
     no_ask: f64,
+    has_yes_book: bool,
+    has_no_book: bool,
+    source: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -619,6 +898,8 @@ struct GammaMarket {
     active: Option<bool>,
     #[serde(default)]
     closed: Option<bool>,
+    #[serde(default)]
+    closed_time: Option<String>,
     #[serde(default)]
     archived: Option<bool>,
     #[serde(default)]
@@ -681,11 +962,19 @@ struct ClobBook {
 
 impl ClobBook {
     fn best_bid(&self) -> Option<f64> {
-        self.bids.first().and_then(|level| level.price)
+        self.bids
+            .iter()
+            .filter_map(|level| level.price)
+            .filter(|price| is_valid_price(*price))
+            .max_by(|left, right| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal))
     }
 
     fn best_ask(&self) -> Option<f64> {
-        self.asks.first().and_then(|level| level.price)
+        self.asks
+            .iter()
+            .filter_map(|level| level.price)
+            .filter(|price| is_valid_price(*price))
+            .min_by(|left, right| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal))
     }
 }
 
@@ -746,11 +1035,25 @@ where
     }
 }
 
+fn is_valid_price(price: f64) -> bool {
+    price.is_finite() && (0.0..=1.0).contains(&price)
+}
+
+fn valid_price(price: f64) -> Option<f64> {
+    is_valid_price(price).then_some(price)
+}
+
+fn price_spread(bid: f64, ask: f64) -> Option<f64> {
+    let bid = valid_price(bid)?;
+    let ask = valid_price(ask)?;
+    (ask >= bid).then_some(ask - bid)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        normalize_market, parse_string_array, ClobBook, GammaMarketsPage, HashMap, MarketCategory,
-        Utc,
+        infer_binary_resolution, normalize_market, parse_datetime, parse_string_array, ClobBook,
+        GammaMarket, GammaMarketsPage, HashMap, MarketCategory, MarketOutcome, Utc,
     };
     use crate::adapters::polymarket::parse_float_array;
 
@@ -797,11 +1100,74 @@ mod tests {
         assert_eq!(market.yes_ask, 0.45);
         assert_eq!(market.no_bid, 0.55);
         assert_eq!(market.no_ask, 0.57);
+        assert_eq!(
+            market.quote.as_ref().map(|quote| quote.source.as_str()),
+            Some("clob_book")
+        );
+        assert_eq!(
+            market.quote.as_ref().map(|quote| quote.has_valid_book),
+            Some(true)
+        );
+        assert!((market.max_side_spread().unwrap() - 0.02).abs() < 1e-9);
         assert_eq!(market.observed_at.is_some(), true);
         assert!(market
             .settlement_notes
             .as_deref()
             .unwrap_or_default()
             .contains("Resolution source"));
+    }
+
+    #[test]
+    fn infers_binary_resolution_from_closed_outcome_prices() {
+        let raw_market: GammaMarket = serde_json::from_str(
+            r#"{
+                "id": "resolved-yes",
+                "question": "Will this resolve yes?",
+                "closed": true,
+                "closedTime": "2026-04-25 12:00:00+00",
+                "outcomes": "[\"Yes\", \"No\"]",
+                "outcomePrices": "[\"0.999998\", \"0.000002\"]"
+            }"#,
+        )
+        .unwrap();
+
+        let resolution = infer_binary_resolution(&raw_market, Utc::now()).unwrap();
+
+        assert_eq!(resolution.market_id, "resolved-yes");
+        assert_eq!(resolution.outcome, MarketOutcome::Yes);
+        assert!(resolution.confidence > 0.99);
+        assert!(resolution.resolved_at.is_some());
+    }
+
+    #[test]
+    fn skips_ambiguous_or_non_binary_resolution_data() {
+        let ambiguous: GammaMarket = serde_json::from_str(
+            r#"{
+                "id": "ambiguous",
+                "closed": true,
+                "outcomes": "[\"Yes\", \"No\"]",
+                "outcomePrices": "[\"0\", \"0\"]"
+            }"#,
+        )
+        .unwrap();
+        let non_binary: GammaMarket = serde_json::from_str(
+            r#"{
+                "id": "non-binary",
+                "closed": true,
+                "outcomes": "[\"A\", \"B\"]",
+                "outcomePrices": "[\"1\", \"0\"]"
+            }"#,
+        )
+        .unwrap();
+
+        assert!(infer_binary_resolution(&ambiguous, Utc::now()).is_none());
+        assert!(infer_binary_resolution(&non_binary, Utc::now()).is_none());
+    }
+
+    #[test]
+    fn parses_gamma_closed_time_format() {
+        let parsed = parse_datetime("2026-04-25 12:00:00+00").unwrap();
+
+        assert_eq!(parsed.to_rfc3339(), "2026-04-25T12:00:00+00:00");
     }
 }

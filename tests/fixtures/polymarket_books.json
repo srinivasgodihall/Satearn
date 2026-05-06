@@ -5,9 +5,11 @@
     "timestamp": "1713956400",
     "hash": "book-btc-yes",
     "bids": [
+      { "price": "0.01", "size": "200" },
       { "price": "0.43", "size": "1250" }
     ],
     "asks": [
+      { "price": "0.99", "size": "100" },
       { "price": "0.45", "size": "1500" }
     ],
     "min_order_size": "1",
@@ -21,9 +23,11 @@
     "timestamp": "1713956400",
     "hash": "book-btc-no",
     "bids": [
+      { "price": "0.02", "size": "100" },
       { "price": "0.55", "size": "1300" }
     ],
     "asks": [
+      { "price": "0.98", "size": "100" },
       { "price": "0.57", "size": "1450" }
     ],
     "min_order_size": "1",
@@ -64,4 +68,3 @@
     "last_trade_price": "0.34"
   }
 ]
-

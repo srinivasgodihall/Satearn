@@ -1,0 +1,119 @@
+{
+  "fetched_at": "2026-04-01T12:00:00Z",
+  "source": "sample_external_signals",
+  "signal_count": 7,
+  "signals": [
+    {
+      "source": "coingecko",
+      "category": "crypto",
+      "key": "bitcoin",
+      "label": "Bitcoin USD spot and 24h momentum",
+      "observed_at": "2026-04-01T12:00:00Z",
+      "value": 92000.0,
+      "unit": "usd",
+      "direction": "supports_yes",
+      "probability_delta": 0.018,
+      "confidence": 0.7,
+      "keywords": ["btc", "bitcoin"],
+      "metadata": {
+        "usd_price": 92000.0,
+        "usd_24h_change_percent": 4.5
+      }
+    },
+    {
+      "source": "sec_calendar",
+      "category": "crypto",
+      "key": "solana etf",
+      "label": "No current SEC approval signal for spot Solana ETF",
+      "observed_at": "2026-04-01T12:00:00Z",
+      "value": null,
+      "unit": null,
+      "direction": "supports_no",
+      "probability_delta": 0.025,
+      "confidence": 0.65,
+      "keywords": ["solana", "etf", "sec"],
+      "metadata": {}
+    },
+    {
+      "source": "polling_csv",
+      "category": "politics",
+      "key": "incumbent party",
+      "label": "Incumbent party polling average",
+      "observed_at": "2026-04-01T12:00:00Z",
+      "value": 47.0,
+      "unit": "percent",
+      "direction": "supports_yes",
+      "probability_delta": 0.020,
+      "confidence": 0.55,
+      "keywords": ["incumbent", "election", "mayoral"],
+      "metadata": {
+        "average_percent": 47.0,
+        "poll_count": 4
+      }
+    },
+    {
+      "source": "sports_odds",
+      "category": "sports",
+      "key": "manchester city",
+      "label": "Consensus sportsbook implied probability for Manchester City",
+      "observed_at": "2026-04-01T12:00:00Z",
+      "value": 0.68,
+      "unit": "probability",
+      "direction": "neutral",
+      "probability_delta": 0.0,
+      "confidence": 0.78,
+      "keywords": ["manchester city", "city"],
+      "metadata": {
+        "consensus_yes_probability": 0.68
+      }
+    },
+    {
+      "source": "sports_odds",
+      "category": "sports",
+      "key": "chiefs",
+      "label": "Consensus sportsbook implied probability for Chiefs",
+      "observed_at": "2026-04-01T12:00:00Z",
+      "value": 0.28,
+      "unit": "probability",
+      "direction": "neutral",
+      "probability_delta": 0.0,
+      "confidence": 0.78,
+      "keywords": ["chiefs"],
+      "metadata": {
+        "consensus_yes_probability": 0.28
+      }
+    },
+    {
+      "source": "bls",
+      "category": "macro",
+      "key": "cuur0000sa0",
+      "label": "BLS CPI latest YoY estimate",
+      "observed_at": "2026-04-01T12:00:00Z",
+      "value": 2.6,
+      "unit": "percent_yoy",
+      "direction": "supports_yes",
+      "probability_delta": 0.015,
+      "confidence": 0.72,
+      "keywords": ["cpi", "inflation", "consumer price index"],
+      "metadata": {
+        "yoy_percent": 2.6
+      }
+    },
+    {
+      "source": "news_api",
+      "category": "misc",
+      "key": "federal court merger",
+      "label": "Court docket article mentions merger approval process",
+      "observed_at": "2026-04-01T12:00:00Z",
+      "value": null,
+      "unit": null,
+      "direction": "supports_yes",
+      "probability_delta": 0.018,
+      "confidence": 0.50,
+      "keywords": ["court", "merger"],
+      "metadata": {
+        "source": "sample"
+      }
+    }
+  ]
+}
