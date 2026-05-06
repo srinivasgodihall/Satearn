@@ -28,6 +28,7 @@
 - Paper-trading simulator with bankroll, position entry, expiry resolution, payout, realized PnL, win rate, and open exposure tracking.
 - Multi-snapshot historical backtesting with chronological replay, mark-to-market equity, drawdown, category performance, and resolved-position PnL.
 - CLI commands for inspection, classification, decision generation, and paper simulation/backtesting.
+- Local web dashboard for market inspection, signal coverage, decision telemetry, and backtest visualization.
 - Sample JSON and CSV data so the project runs immediately.
 - Basic tests.
 
@@ -39,6 +40,7 @@ src/
   main.rs
   lib.rs
   cli.rs
+  dashboard.rs
   adapters/
     mod.rs
     external.rs
@@ -64,6 +66,10 @@ data/
   sample_markets.json
   sample_markets.csv
   sample_signals.json
+ui/
+  index.html
+  styles.css
+  app.js
 tests/
   integration.rs
 ```
@@ -87,6 +93,7 @@ tests/
 - `backtest`: replays timestamped snapshots in chronological order, marks open positions to market, closes resolved positions, and reports equity/drawdown/category performance.
 - `store`: persists snapshot envelopes and normalized market rows into SQLite.
 - `execution`: defines a safe execution adapter interface and preview-only implementation.
+- `dashboard`: serves a local read-only web UI and JSON APIs over the existing Rust engine.
 - `cli`: provides a runnable operator surface without adding live execution.
 
 This keeps the system modular enough to extend ingestion, storage, services, and execution without mixing those concerns into the core decision logic.
@@ -328,6 +335,20 @@ Run tests:
 ```bash
 cargo test
 ```
+
+Serve the local dashboard:
+
+```bash
+cargo run -- serve-ui --data data/snapshots/latest.json --signals data/signals/combined_latest.json --snapshots data/snapshots
+```
+
+Then open:
+
+```text
+http://127.0.0.1:8787
+```
+
+The dashboard is read-only. It visualizes local snapshots, combined external signals, strategy decisions, market universe data, and backtest telemetry; it does not place orders.
 
 ## Adding a new category-specific predictor
 

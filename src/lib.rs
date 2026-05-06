@@ -3,6 +3,7 @@ pub mod backtest;
 pub mod calibration;
 pub mod classify;
 pub mod cli;
+pub mod dashboard;
 pub mod execution;
 pub mod features;
 pub mod ingestion;

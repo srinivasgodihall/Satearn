@@ -1,0 +1,375 @@
+const state = {
+  overview: null,
+  category: "",
+  marketCategory: "",
+  marketSearch: "",
+};
+
+const fmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+const pct = new Intl.NumberFormat("en-US", {
+  style: "percent",
+  maximumFractionDigits: 1,
+});
+const money = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 0,
+});
+
+const $ = (selector) => document.querySelector(selector);
+
+function qs(params) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "") {
+      search.set(key, value);
+    }
+  }
+  return search.toString();
+}
+
+async function fetchJson(path, params = {}) {
+  const query = qs(params);
+  const response = await fetch(query ? `${path}?${query}` : path);
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(text || `HTTP ${response.status}`);
+  }
+  return response.json();
+}
+
+function setLoading(selector, text = "Loading") {
+  const node = $(selector);
+  if (node) node.innerHTML = `<div class="loading">${text}</div>`;
+}
+
+function renderError(selector, error) {
+  const node = $(selector);
+  if (node) node.innerHTML = `<div class="error">${escapeHtml(error.message)}</div>`;
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
+function number(value) {
+  return fmt.format(value ?? 0);
+}
+
+function compact(value) {
+  const absolute = Math.abs(value ?? 0);
+  if (absolute >= 1_000_000) return `${fmt.format(value / 1_000_000)}M`;
+  if (absolute >= 1_000) return `${fmt.format(value / 1_000)}K`;
+  return fmt.format(value ?? 0);
+}
+
+function edge(value) {
+  const sign = value > 0 ? "+" : "";
+  return `${sign}${(value ?? 0).toFixed(3)}`;
+}
+
+function actionClass(action) {
+  return String(action).toLowerCase().replace("_", "-");
+}
+
+function metric(label, value, subtext) {
+  return `
+    <article class="metric-card">
+      <p class="eyebrow">${escapeHtml(label)}</p>
+      <strong>${escapeHtml(value)}</strong>
+      <span>${escapeHtml(subtext)}</span>
+    </article>
+  `;
+}
+
+async function loadOverview() {
+  try {
+    const overview = await fetchJson("/api/overview");
+    state.overview = overview;
+    $("#runtime-status").textContent = `${overview.market_count} markets loaded`;
+    $("#runtime-paths").textContent = `${overview.data_path} | ${overview.signals_path || "no signals"}`;
+    $("#overview-metrics").innerHTML = [
+      metric("Markets", compact(overview.market_count), `${compact(overview.valid_quote_count)} valid books`),
+      metric("Signals", compact(overview.signal_count), "Combined external signal book"),
+      metric("Best edge", overview.top_edge === null ? "n/a" : edge(overview.top_edge), "After buffer and calibration"),
+      metric("Resolved", compact(overview.resolved_count), "Markets with known outcome"),
+    ].join("");
+    renderBars("#category-bars", overview.category_counts);
+    renderBars("#signal-bars", overview.signal_counts);
+    renderActionMix(overview.action_counts);
+  } catch (error) {
+    $("#runtime-status").textContent = "Dashboard error";
+    $("#runtime-paths").textContent = error.message;
+    renderError("#overview-metrics", error);
+  }
+}
+
+function renderBars(selector, rows) {
+  const node = $(selector);
+  if (!rows || rows.length === 0) {
+    node.innerHTML = `<div class="empty">No data available.</div>`;
+    return;
+  }
+  const max = Math.max(...rows.map((row) => row.count), 1);
+  node.innerHTML = rows
+    .map((row) => {
+      const width = Math.max(4, (row.count / max) * 100);
+      return `
+        <div class="bar-row">
+          <span class="bar-label">${escapeHtml(row.label)}</span>
+          <span class="bar-track"><span class="bar-fill" style="width:${width}%"></span></span>
+          <span class="bar-count">${compact(row.count)}</span>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function renderActionMix(rows) {
+  const node = $("#action-mix");
+  if (!rows || rows.length === 0) {
+    node.innerHTML = `<div class="empty">No decisions available.</div>`;
+    return;
+  }
+  node.innerHTML = rows
+    .map(
+      (row) => `
+        <div class="action-pill">
+          <p class="eyebrow">${escapeHtml(row.action)}</p>
+          <strong>${compact(row.count)}</strong>
+          <span>markets</span>
+        </div>
+      `,
+    )
+    .join("");
+}
+
+async function loadDecisions() {
+  setLoading("#decision-rows", "Scoring markets");
+  try {
+    const data = await fetchJson("/api/decisions", {
+      top: 80,
+      category: $("#decision-category").value,
+      min_liquidity: $("#min-liquidity").value,
+      max_spread: $("#max-spread").value,
+      require_valid_quote: $("#valid-quote").checked,
+    });
+    const rows = data.decisions;
+    $("#decision-rows").innerHTML = rows
+      .map(
+        (row) => `
+          <tr>
+            <td>
+              <div class="market-title">${escapeHtml(row.title)}</div>
+              <span class="subtext">${escapeHtml(row.market_id)} | ${escapeHtml(row.predictor)}</span>
+            </td>
+            <td>${escapeHtml(row.category)}</td>
+            <td><span class="tag ${actionClass(row.action)}">${escapeHtml(row.action)}</span></td>
+            <td>${edge(row.selected_edge)}<span class="subtext">Y ${edge(row.yes_edge)} / N ${edge(row.no_edge)}</span></td>
+            <td>${pct.format(row.p_yes)}<span class="subtext">conf ${pct.format(row.confidence)}</span></td>
+            <td>${row.yes_ask.toFixed(3)}<span class="subtext">NO ${row.no_ask.toFixed(3)}</span></td>
+            <td>${money.format(row.liquidity)}</td>
+            <td>
+              ${row.signal_matches ? `${row.signal_matches} match` : "none"}
+              <span class="subtext">${edge(row.signal_delta)} signal delta</span>
+            </td>
+          </tr>
+        `,
+      )
+      .join("");
+  } catch (error) {
+    renderError("#decision-rows", error);
+  }
+}
+
+async function loadMarkets() {
+  setLoading("#market-cards", "Loading market universe");
+  try {
+    const data = await fetchJson("/api/markets", {
+      limit: 60,
+      category: $("#market-category").value,
+      query: $("#market-search").value,
+    });
+    const rows = data.markets;
+    if (rows.length === 0) {
+      $("#market-cards").innerHTML = `<div class="empty">No markets matched the current filters.</div>`;
+      return;
+    }
+    $("#market-cards").innerHTML = rows
+      .map(
+        (row) => `
+          <article class="market-card">
+            <strong>${escapeHtml(row.title)}</strong>
+            <div class="market-meta">
+              <span>${escapeHtml(row.category)}</span>
+              <span>${money.format(row.liquidity)} liquidity</span>
+              <span>${row.quote_valid ? "valid quote" : "quote warning"}</span>
+            </div>
+            <div class="price-line">
+              <div class="price-box">
+                <p class="eyebrow">YES ask</p>
+                <strong>${row.yes_ask.toFixed(3)}</strong>
+              </div>
+              <div class="price-box">
+                <p class="eyebrow">NO ask</p>
+                <strong>${row.no_ask.toFixed(3)}</strong>
+              </div>
+            </div>
+            <span class="subtext">Ends ${new Date(row.end_time).toLocaleString()}</span>
+          </article>
+        `,
+      )
+      .join("");
+  } catch (error) {
+    renderError("#market-cards", error);
+  }
+}
+
+async function loadSignals() {
+  setLoading("#signal-list", "Loading signals");
+  try {
+    const data = await fetchJson("/api/signals", { limit: 18 });
+    renderBars("#signal-bars", data.counts);
+    if (data.signals.length === 0) {
+      $("#signal-list").innerHTML = `<div class="empty">No external signals loaded.</div>`;
+      return;
+    }
+    $("#signal-list").innerHTML = data.signals
+      .map(
+        (row) => `
+          <article class="signal-item">
+            <strong>${escapeHtml(row.label)}</strong>
+            <div class="signal-meta">
+              <span>${escapeHtml(row.source)}</span>
+              <span>${escapeHtml(row.category)}</span>
+              <span>${escapeHtml(row.key)}</span>
+              <span>${edge(row.probability_delta)} magnitude</span>
+              <span>${pct.format(row.confidence)} confidence</span>
+            </div>
+          </article>
+        `,
+      )
+      .join("");
+  } catch (error) {
+    renderError("#signal-list", error);
+  }
+}
+
+async function loadBacktest() {
+  setLoading("#backtest-summary", "Running replay");
+  try {
+    const data = await fetchJson("/api/backtest", {
+      min_liquidity: 25000,
+      max_spread: 0.1,
+      max_open_positions: 8,
+    });
+    const s = data.summary;
+    $("#backtest-summary").innerHTML = [
+      metric("Final equity", money.format(s.final_equity), `${edge(s.unrealized_pnl)} unrealized PnL`),
+      metric("Opened", compact(s.trades_opened), `${compact(s.trades_closed)} closed`),
+      metric("Drawdown", pct.format(s.max_drawdown), "Peak-to-trough replay"),
+      metric("Win rate", pct.format(s.win_rate), `${compact(s.open_positions)} open positions`),
+      metric("Exposure", money.format(s.open_exposure), `${compact(s.unique_markets_seen)} markets seen`),
+    ].join("");
+    renderEquityChart(data.checkpoints);
+    renderBacktestTrades(data.trades);
+  } catch (error) {
+    renderError("#backtest-summary", error);
+    $("#equity-chart").innerHTML = "";
+  }
+}
+
+function renderEquityChart(points) {
+  const svg = $("#equity-chart");
+  if (!points || points.length < 2) {
+    svg.innerHTML = `<text x="24" y="44" fill="#6f6a5a">Not enough checkpoints to draw equity.</text>`;
+    return;
+  }
+  const width = 900;
+  const height = 240;
+  const pad = 28;
+  const values = points.map((point) => point.equity);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = Math.max(max - min, 1);
+  const coords = values.map((value, index) => {
+    const x = pad + (index / (values.length - 1)) * (width - pad * 2);
+    const y = height - pad - ((value - min) / span) * (height - pad * 2);
+    return [x, y];
+  });
+  const path = coords.map(([x, y], index) => `${index === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
+  const area = `${path} L ${width - pad} ${height - pad} L ${pad} ${height - pad} Z`;
+  svg.innerHTML = `
+    <defs>
+      <linearGradient id="equityFill" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#78f08c" stop-opacity="0.42" />
+        <stop offset="100%" stop-color="#78f08c" stop-opacity="0.02" />
+      </linearGradient>
+    </defs>
+    <path d="${area}" fill="url(#equityFill)"></path>
+    <path d="${path}" fill="none" stroke="#106b3b" stroke-width="4" stroke-linecap="round"></path>
+    <text x="${pad}" y="24" fill="#6f6a5a">Equity ${money.format(min)} - ${money.format(max)}</text>
+  `;
+}
+
+function renderBacktestTrades(trades) {
+  const node = $("#backtest-trades");
+  if (!trades || trades.length === 0) {
+    node.innerHTML = `<div class="empty">No trades opened in this replay.</div>`;
+    return;
+  }
+  node.innerHTML = trades
+    .map(
+      (row) => `
+        <article class="trade-item">
+          <strong>${escapeHtml(row.title)}</strong>
+          <div class="signal-meta">
+            <span>${escapeHtml(row.category)}</span>
+            <span>${escapeHtml(row.side)}</span>
+            <span>entry ${row.entry_price.toFixed(3)}</span>
+            <span>${money.format(row.stake)} stake</span>
+            <span>${edge(row.edge)} edge</span>
+            <span>${row.pnl === null ? "open" : `${money.format(row.pnl)} PnL`}</span>
+          </div>
+        </article>
+      `,
+    )
+    .join("");
+}
+
+function bindControls() {
+  $("#refresh-all").addEventListener("click", init);
+  $("#refresh-backtest").addEventListener("click", loadBacktest);
+  ["#decision-category", "#min-liquidity", "#max-spread", "#valid-quote"].forEach((selector) => {
+    $(selector).addEventListener("change", loadDecisions);
+  });
+  ["#market-category", "#market-search"].forEach((selector) => {
+    $(selector).addEventListener("input", debounce(loadMarkets, 220));
+  });
+}
+
+function debounce(fn, delay) {
+  let handle;
+  return (...args) => {
+    clearTimeout(handle);
+    handle = setTimeout(() => fn(...args), delay);
+  };
+}
+
+async function init() {
+  await Promise.allSettled([
+    loadOverview(),
+    loadDecisions(),
+    loadMarkets(),
+    loadSignals(),
+    loadBacktest(),
+  ]);
+}
+
+bindControls();
+init();

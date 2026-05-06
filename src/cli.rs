@@ -5,6 +5,7 @@ use crate::{
     },
     backtest::{BacktestConfig, BacktestReport, Backtester},
     classify::MarketClassifier,
+    dashboard::{serve_blocking, DashboardConfig},
     execution::{ExecutionAdapter, ExecutionOrder, PreviewExecutionAdapter},
     ingestion::MarketLoader,
     paper::{PaperTrader, SimulationConfig},
@@ -237,6 +238,18 @@ enum Commands {
         #[arg(long, default_value_t = 0.25)]
         max_spread: f64,
     },
+    ServeUi {
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        #[arg(long, default_value_t = 8787)]
+        port: u16,
+        #[arg(long, default_value = "data/snapshots/latest.json")]
+        data: PathBuf,
+        #[arg(long, default_value = "data/signals/combined_latest.json")]
+        signals: PathBuf,
+        #[arg(long, default_value = "data/snapshots")]
+        snapshots: PathBuf,
+    },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -404,6 +417,19 @@ pub fn run() -> Result<()> {
             min_liquidity,
             max_spread,
         ),
+        Commands::ServeUi {
+            host,
+            port,
+            data,
+            signals,
+            snapshots,
+        } => serve_blocking(DashboardConfig {
+            host,
+            port,
+            data_path: data,
+            signals_path: Some(signals),
+            snapshots_path: snapshots,
+        }),
     }
 }
 

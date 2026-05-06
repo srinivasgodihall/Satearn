@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Satearn Event Trading Command Deck</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="sidebar" aria-label="Dashboard navigation">
+        <div class="brand">
+          <div class="brand-mark">ST</div>
+          <div>
+            <p class="eyebrow">Satearn</p>
+            <h1>Event Trading Command Deck</h1>
+          </div>
+        </div>
+
+        <nav class="nav">
+          <a href="#overview">Overview</a>
+          <a href="#decisions">Decision Engine</a>
+          <a href="#signals">External Signals</a>
+          <a href="#markets">Market Universe</a>
+          <a href="#backtest">Backtest</a>
+        </nav>
+
+        <div class="operator-card">
+          <p class="eyebrow">Mode</p>
+          <strong>Paper and preview only</strong>
+          <span>No live orders are placed from this UI.</span>
+        </div>
+      </aside>
+
+      <main>
+        <section class="hero" id="overview">
+          <div>
+            <p class="eyebrow">Polymarket research cockpit</p>
+            <h2>Scan event markets, score edge, and audit signal impact.</h2>
+            <p class="hero-copy">
+              This dashboard reads local snapshots and signal files, then runs
+              the same Rust prediction and risk logic used by the CLI.
+            </p>
+          </div>
+          <div class="hero-panel">
+            <span class="status-dot"></span>
+            <div>
+              <p class="eyebrow">Runtime</p>
+              <strong id="runtime-status">Loading engine state</strong>
+              <small id="runtime-paths">Checking local snapshot files</small>
+            </div>
+          </div>
+        </section>
+
+        <section class="metric-grid" id="overview-metrics" aria-label="Overview metrics"></section>
+
+        <section class="split">
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">Category exposure</p>
+                <h3>Market universe</h3>
+              </div>
+              <button class="ghost-button" id="refresh-all">Refresh</button>
+            </div>
+            <div id="category-bars" class="bar-stack"></div>
+          </article>
+
+          <article class="panel accent-panel">
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">Decision posture</p>
+                <h3>Action mix</h3>
+              </div>
+            </div>
+            <div id="action-mix" class="action-mix"></div>
+          </article>
+        </section>
+
+        <section class="panel" id="decisions">
+          <div class="panel-head controls-head">
+            <div>
+              <p class="eyebrow">Strategy output</p>
+              <h3>Decision engine</h3>
+            </div>
+            <div class="controls">
+              <label>
+                Category
+                <select id="decision-category">
+                  <option value="">All</option>
+                  <option value="crypto">Crypto</option>
+                  <option value="politics">Politics</option>
+                  <option value="sports">Sports</option>
+                  <option value="macro">Macro</option>
+                  <option value="misc">Misc</option>
+                </select>
+              </label>
+              <label>
+                Min liquidity
+                <input id="min-liquidity" type="number" min="0" step="1000" value="25000" />
+              </label>
+              <label>
+                Max spread
+                <input id="max-spread" type="number" min="0" max="1" step="0.01" value="0.10" />
+              </label>
+              <label class="check">
+                <input id="valid-quote" type="checkbox" checked />
+                Valid quote
+              </label>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Market</th>
+                  <th>Category</th>
+                  <th>Action</th>
+                  <th>Edge</th>
+                  <th>P(YES)</th>
+                  <th>YES ask</th>
+                  <th>Liquidity</th>
+                  <th>Signals</th>
+                </tr>
+              </thead>
+              <tbody id="decision-rows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="split" id="signals">
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">Reference data</p>
+                <h3>Signal coverage</h3>
+              </div>
+            </div>
+            <div id="signal-bars" class="bar-stack"></div>
+          </article>
+
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">Latest feed</p>
+                <h3>External signals</h3>
+              </div>
+            </div>
+            <div id="signal-list" class="signal-list"></div>
+          </article>
+        </section>
+
+        <section class="panel" id="markets">
+          <div class="panel-head controls-head">
+            <div>
+              <p class="eyebrow">Tradable universe</p>
+              <h3>Markets</h3>
+            </div>
+            <div class="controls">
+              <label>
+                Search
+                <input id="market-search" type="search" placeholder="candidate, team, CPI..." />
+              </label>
+              <label>
+                Category
+                <select id="market-category">
+                  <option value="">All</option>
+                  <option value="crypto">Crypto</option>
+                  <option value="politics">Politics</option>
+                  <option value="sports">Sports</option>
+                  <option value="macro">Macro</option>
+                  <option value="misc">Misc</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <div id="market-cards" class="market-grid"></div>
+        </section>
+
+        <section class="panel" id="backtest">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">Historical replay</p>
+              <h3>Backtest telemetry</h3>
+            </div>
+            <button class="ghost-button" id="refresh-backtest">Run backtest view</button>
+          </div>
+          <div id="backtest-summary" class="metric-grid compact"></div>
+          <div class="chart-card">
+            <svg id="equity-chart" viewBox="0 0 900 240" role="img" aria-label="Backtest equity chart"></svg>
+          </div>
+          <div id="backtest-trades" class="trade-list"></div>
+        </section>
+      </main>
+    </div>
+
+    <template id="metric-template">
+      <article class="metric-card">
+        <p class="eyebrow"></p>
+        <strong></strong>
+        <span></span>
+      </article>
+    </template>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
