@@ -1,5 +1,6 @@
 use crate::{
     classify::MarketClassifier,
+    evaluation::{evaluate_samples, EvaluationReport, EvaluationSample},
     portfolio::{Portfolio, RiskEngine, RiskLimits},
     predictors::PredictorRegistry,
     rules::RuleParser,
@@ -101,6 +102,7 @@ pub struct BacktestReport {
     pub snapshot_logs: Vec<BacktestSnapshotLog>,
     pub trade_logs: Vec<BacktestTradeLog>,
     pub category_stats: Vec<BacktestCategoryStats>,
+    pub evaluation: EvaluationReport,
 }
 
 pub struct Backtester {
@@ -251,6 +253,8 @@ impl Backtester {
         let unrealized_pnl = final_mark_value - open_exposure;
         let final_equity = portfolio.cash() + final_mark_value;
 
+        let evaluation = evaluate_trade_logs(&trade_logs);
+
         Ok(BacktestReport {
             snapshot_count: snapshot_logs.len(),
             first_snapshot_at,
@@ -270,6 +274,7 @@ impl Backtester {
             category_stats: category_stats(&portfolio, &trade_logs),
             snapshot_logs,
             trade_logs,
+            evaluation,
         })
     }
 
@@ -324,6 +329,23 @@ impl Backtester {
 
         closed_count
     }
+}
+
+fn evaluate_trade_logs(trade_logs: &[BacktestTradeLog]) -> EvaluationReport {
+    let samples = trade_logs
+        .iter()
+        .map(|trade| EvaluationSample {
+            category: trade.category,
+            side: trade.side,
+            predicted_probability: trade.predicted_probability,
+            edge: trade.edge,
+            stake: trade.stake,
+            pnl: trade.pnl,
+            outcome: trade.resolved_outcome,
+        })
+        .collect::<Vec<_>>();
+
+    evaluate_samples(&samples)
 }
 
 fn mark_to_market(portfolio: &Portfolio, last_markets: &HashMap<String, Market>) -> f64 {
@@ -483,6 +505,11 @@ mod tests {
                 min_edge_threshold: 0.001,
                 require_valid_quote: true,
                 max_side_spread: Some(0.25),
+                min_trade_probability: 0.01,
+                longshot_price_threshold: 0.05,
+                min_longshot_probability: 0.01,
+                min_longshot_confidence: 0.10,
+                max_longshot_stake_fraction: 1.0,
             },
             signal_book: None,
         });

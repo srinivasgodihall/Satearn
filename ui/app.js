@@ -77,6 +77,12 @@ function actionClass(action) {
   return String(action).toLowerCase().replace("_", "-");
 }
 
+function shortReason(value, max = 140) {
+  const text = String(value || "");
+  if (text.length <= max) return text;
+  return `${text.slice(0, max - 1)}…`;
+}
+
 function metric(label, value, subtext) {
   return `
     <article class="metric-card">
@@ -178,6 +184,24 @@ async function loadDecisions() {
               ${row.signal_matches ? `${row.signal_matches} match` : "none"}
               <span class="subtext">${edge(row.signal_delta)} signal delta</span>
             </td>
+            <td>
+              <span class="risk-badge ${row.risk_approved ? "approved" : "rejected"}">
+                ${row.risk_approved ? "approved" : "blocked"}
+              </span>
+              <span class="subtext">${escapeHtml(shortReason(row.risk_reason, 72))}</span>
+            </td>
+            <td>
+              <details class="why-box">
+                <summary>details</summary>
+                <p><strong>Strategy:</strong> ${escapeHtml(row.rationale)}</p>
+                <p><strong>Rules:</strong> ${escapeHtml(row.rules_summary)}</p>
+                ${
+                  row.signal_notes.length
+                    ? `<p><strong>Signals:</strong> ${escapeHtml(row.signal_notes.join(" | "))}</p>`
+                    : `<p><strong>Signals:</strong> no matched signal notes</p>`
+                }
+              </details>
+            </td>
           </tr>
         `,
       )
@@ -278,10 +302,74 @@ async function loadBacktest() {
     ].join("");
     renderEquityChart(data.checkpoints);
     renderBacktestTrades(data.trades);
+    renderEvaluation(data);
   } catch (error) {
     renderError("#backtest-summary", error);
     $("#equity-chart").innerHTML = "";
+    renderError("#evaluation-summary", error);
   }
+}
+
+function renderEvaluation(data) {
+  const e = data.evaluation;
+  $("#evaluation-summary").innerHTML = [
+    metric("Brier score", e.brier_score.toFixed(4), "Lower is better"),
+    metric("Hit rate", pct.format(e.hit_rate), `${compact(e.closed_trades)} closed trades`),
+    metric("Evaluation ROI", pct.format(e.roi), `${money.format(e.realized_pnl)} realized`),
+    metric("Avg edge", edge(e.average_edge), `${money.format(e.staked)} evaluated stake`),
+    metric("Open", compact(e.open_trades), `${compact(e.invalid_trades)} invalid outcomes`),
+  ].join("");
+
+  if (!data.evaluation_categories || data.evaluation_categories.length === 0) {
+    $("#evaluation-categories").innerHTML = `<div class="empty">No resolved category performance yet.</div>`;
+  } else {
+    $("#evaluation-categories").innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>Category</th>
+            <th>Closed</th>
+            <th>Brier</th>
+            <th>Hit</th>
+            <th>ROI</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${data.evaluation_categories
+            .map(
+              (row) => `
+                <tr>
+                  <td>${escapeHtml(row.category)}</td>
+                  <td>${compact(row.closed_trades)}<span class="subtext">${compact(row.open_trades)} open</span></td>
+                  <td>${row.brier_score.toFixed(4)}</td>
+                  <td>${pct.format(row.hit_rate)}</td>
+                  <td>${pct.format(row.roi)}</td>
+                </tr>
+              `,
+            )
+            .join("")}
+        </tbody>
+      </table>
+    `;
+  }
+
+  if (!data.edge_buckets || data.edge_buckets.length === 0) {
+    $("#edge-buckets").innerHTML = `<div class="empty">No edge buckets yet.</div>`;
+    return;
+  }
+
+  $("#edge-buckets").innerHTML = data.edge_buckets
+    .map(
+      (row) => `
+        <article class="bucket-card">
+          <p class="eyebrow">${escapeHtml(row.bucket)} edge</p>
+          <strong>${pct.format(row.roi)}</strong>
+          <span>${compact(row.closed_trades)} closed / ${compact(row.open_trades)} open</span>
+          <span>Brier ${row.brier_score.toFixed(4)} | hit ${pct.format(row.hit_rate)}</span>
+        </article>
+      `,
+    )
+    .join("");
 }
 
 function renderEquityChart(points) {

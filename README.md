@@ -11,9 +11,10 @@
 - Resolution syncing for saved snapshots using closed Polymarket Gamma market outcome prices.
 - Quote-quality metadata for live CLOB books, including spread and combined bid/ask sanity checks.
 - Category-specific feature extraction and calibrated baseline predictors with longshot guardrails.
+- Predictor evaluation with Brier score, hit rate, ROI, edge-bucket replay, and category-level calibration views.
 - Optional external signal ingestion for crypto prices, macro series, sports odds, polling CSV feeds, and news/event verification.
 - SQLite snapshot storage for local research and auditability.
-- Scheduled snapshot collection from the CLI.
+- Scheduled snapshot collection from the CLI, with optional resolution syncing and SQLite persistence.
 - Execution adapter scaffold with safe preview-only order routing.
 - Heuristic market classification into `crypto`, `politics`, `sports`, `macro`, and `misc`.
 - Rule and metadata parsing for settlement summaries, source typing, and manual-review flags.
@@ -26,7 +27,7 @@
   - `BUY_YES`, `BUY_NO`, or `NO_TRADE`
 - Portfolio and risk controls for max position per market, max category exposure, max total open positions, minimum liquidity, and minimum edge.
 - Paper-trading simulator with bankroll, position entry, expiry resolution, payout, realized PnL, win rate, and open exposure tracking.
-- Multi-snapshot historical backtesting with chronological replay, mark-to-market equity, drawdown, category performance, and resolved-position PnL.
+- Multi-snapshot historical backtesting with chronological replay, mark-to-market equity, drawdown, category performance, resolved-position PnL, and predictor evaluation metrics.
 - CLI commands for inspection, classification, decision generation, and paper simulation/backtesting.
 - Local web dashboard for market inspection, signal coverage, decision telemetry, and backtest visualization.
 - Sample JSON and CSV data so the project runs immediately.
@@ -41,6 +42,7 @@ src/
   lib.rs
   cli.rs
   dashboard.rs
+  evaluation.rs
   adapters/
     mod.rs
     external.rs
@@ -87,10 +89,11 @@ tests/
 - `predictors`: defines the `Predictor` trait and registry. Each category-specific predictor implements the same interface.
 - `features`: extracts category-specific market features for crypto, politics, sports, macro, and misc markets.
 - `calibration`: anchors forecasts to market-implied probabilities, penalizes bad quotes, and caps longshot overconfidence.
+- `evaluation`: scores resolved paper trades with Brier score, hit rate, ROI, edge buckets, and category calibration rows.
 - `strategy`: turns predicted probabilities into `BUY_YES`, `BUY_NO`, or `NO_TRADE`.
-- `portfolio`: enforces shared risk controls and keeps open and closed position state.
+- `portfolio`: enforces shared risk controls, longshot probability/confidence checks, and keeps open and closed position state.
 - `paper`: simulates entries, expiry resolution, payouts, and portfolio metrics.
-- `backtest`: replays timestamped snapshots in chronological order, marks open positions to market, closes resolved positions, and reports equity/drawdown/category performance.
+- `backtest`: replays timestamped snapshots in chronological order, marks open positions to market, closes resolved positions, and reports equity/drawdown/category performance plus evaluation metrics.
 - `store`: persists snapshot envelopes and normalized market rows into SQLite.
 - `execution`: defines a safe execution adapter interface and preview-only implementation.
 - `dashboard`: serves a local read-only web UI and JSON APIs over the existing Rust engine.
@@ -128,6 +131,12 @@ Collect snapshots repeatedly:
 
 ```bash
 cargo run -- collect-snapshots --out-dir data/snapshots --limit 100 --iterations 12 --interval-seconds 300 --db data/satearn.sqlite
+```
+
+Collect snapshots repeatedly and sync resolutions after each iteration:
+
+```bash
+cargo run -- collect-snapshots --out-dir data/snapshots --limit 100 --iterations 12 --interval-seconds 300 --db data/satearn.sqlite --sync-resolutions --resolution-limit 500
 ```
 
 Inspect bundled sample external signals:
@@ -348,7 +357,7 @@ Then open:
 http://127.0.0.1:8787
 ```
 
-The dashboard is read-only. It visualizes local snapshots, combined external signals, strategy decisions, market universe data, and backtest telemetry; it does not place orders.
+The dashboard is read-only. It visualizes local snapshots, combined external signals, strategy decisions, market universe data, risk approval/rejection reasons, signal-match notes, backtest telemetry, equity curves, predictor evaluation, and edge-bucket replay; it does not place orders.
 
 ## Adding a new category-specific predictor
 
@@ -422,6 +431,7 @@ The `backtest` command replays snapshot JSON files by `fetched_at` time. At each
 - marks open positions to market using the current bid for the held side
 - closes positions when a later snapshot contains `resolved_outcome`
 - reports cash, realized PnL, unrealized PnL, final equity, max drawdown, open exposure, win rate, and category-level performance
+- evaluates predictor quality with Brier score, hit rate, average edge, ROI, and edge-bucket performance
 
 This is different from `simulate`: `simulate` evaluates one file as a single point-in-time paper run, while `backtest` replays multiple saved snapshots over time.
 
@@ -435,6 +445,8 @@ cargo run -- sync-resolutions --snapshots data/snapshots
 cargo run -- backtest --snapshots data/snapshots --min-liquidity 25000 --max-spread 0.10 --show-trades 20
 ```
 
+Evaluation metrics are only meaningful once trades close against real resolved outcomes. Open positions still appear in edge buckets, but Brier score, hit rate, and realized ROI are computed from closed non-invalid outcomes.
+
 ## Predictor calibration
 
 The default predictors now use explicit feature extraction and calibration:
@@ -442,6 +454,7 @@ The default predictors now use explicit feature extraction and calibration:
 - category-specific feature builders identify crypto catalysts, politics election/certification language, sports finals/season language, macro CPI/rates wording, and misc legal/rumor wording
 - forecasts are anchored back toward market-implied probabilities instead of freely drifting from text heuristics
 - cheap longshots are capped by category so a 1-cent market does not become a large BUY merely because the baseline model shrank extreme odds upward
+- the risk engine also requires minimum predicted probability and confidence for longshots, then caps longshot stake size
 - invalid quotes, wide spreads, and manual-review rules reduce confidence and pull forecasts back toward the market
 
 This is still not a trained ML model. It is a safer calibrated baseline that makes the current engine less prone to obvious longshot overbetting.
@@ -476,7 +489,7 @@ External data is normalized into signal snapshots:
 }
 ```
 
-Predictors use signals only when `--signals` is supplied. The signal book matches by category and market text keywords, applies market-aware logic for crypto momentum, macro thresholds, and sportsbook consensus probabilities, then adds a capped probability adjustment before final calibration.
+Predictors use signals only when `--signals` is supplied. The signal book matches by category, exact phrases, token overlap, and source keywords, then down-weights weak matches. It applies market-aware logic for crypto momentum, macro thresholds, sportsbook consensus probabilities, polling CSVs, and news/event verification before adding a capped probability adjustment and final calibration.
 
 Current source support:
 
@@ -512,8 +525,8 @@ cargo run -- store-signals --signals data/signals --db data/satearn.sqlite
 
 ## Reasonable next upgrades
 
-- Expose decisions and portfolio state with `axum`.
-- Add trained category-specific models once there is enough stored historical data.
+- Add trained category-specific models once there is enough stored historical data and resolved outcome labels.
+- Add richer entity resolution for sports teams, election candidates, public companies, and macro releases.
 - Add real authenticated Polymarket execution adapter with explicit kill switch, order logging, and small-size staged rollout.
 - Add relative-value modules for paired market trades, cross-market inconsistency detection, and correlation-aware exposure controls.
 

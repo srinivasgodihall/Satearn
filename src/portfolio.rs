@@ -15,6 +15,11 @@ pub struct RiskLimits {
     pub min_edge_threshold: f64,
     pub require_valid_quote: bool,
     pub max_side_spread: Option<f64>,
+    pub min_trade_probability: f64,
+    pub longshot_price_threshold: f64,
+    pub min_longshot_probability: f64,
+    pub min_longshot_confidence: f64,
+    pub max_longshot_stake_fraction: f64,
 }
 
 impl Default for RiskLimits {
@@ -27,6 +32,11 @@ impl Default for RiskLimits {
             min_edge_threshold: 0.03,
             require_valid_quote: true,
             max_side_spread: Some(0.25),
+            min_trade_probability: 0.06,
+            longshot_price_threshold: 0.05,
+            min_longshot_probability: 0.12,
+            min_longshot_confidence: 0.55,
+            max_longshot_stake_fraction: 0.35,
         }
     }
 }
@@ -309,6 +319,35 @@ impl RiskEngine {
             return Err(format!("invalid tradable price {:.3}", price));
         }
 
+        let predicted_probability = match side {
+            BinarySide::Yes => decision.p_yes,
+            BinarySide::No => decision.p_no,
+        };
+
+        if predicted_probability < self.limits.min_trade_probability {
+            return Err(format!(
+                "predicted probability {:.3} is below minimum {:.3}",
+                predicted_probability, self.limits.min_trade_probability
+            ));
+        }
+
+        let is_longshot = price <= self.limits.longshot_price_threshold;
+        if is_longshot {
+            if predicted_probability < self.limits.min_longshot_probability {
+                return Err(format!(
+                    "longshot probability {:.3} is below minimum {:.3}",
+                    predicted_probability, self.limits.min_longshot_probability
+                ));
+            }
+
+            if decision.confidence < self.limits.min_longshot_confidence {
+                return Err(format!(
+                    "longshot confidence {:.2} is below minimum {:.2}",
+                    decision.confidence, self.limits.min_longshot_confidence
+                ));
+            }
+        }
+
         let max_stake = self
             .limits
             .max_position_per_market
@@ -321,16 +360,18 @@ impl RiskEngine {
 
         let edge_scale =
             (decision.selected_edge / (self.limits.min_edge_threshold * 2.0)).clamp(0.25, 1.0);
-        let stake = (self.limits.max_position_per_market * edge_scale).min(max_stake);
+        let longshot_cap = if is_longshot {
+            self.limits.max_position_per_market * self.limits.max_longshot_stake_fraction
+        } else {
+            self.limits.max_position_per_market
+        };
+        let stake = (self.limits.max_position_per_market * edge_scale)
+            .min(longshot_cap)
+            .min(max_stake);
 
         if stake < price {
             return Err("stake is too small relative to contract price".to_string());
         }
-
-        let predicted_probability = match side {
-            BinarySide::Yes => decision.p_yes,
-            BinarySide::No => decision.p_no,
-        };
 
         Ok(ApprovedTrade {
             market_id: market.market_id.clone(),

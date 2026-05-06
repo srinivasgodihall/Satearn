@@ -204,7 +204,8 @@ impl SignalBook {
                 continue;
             }
 
-            if !signal_matches_market(signal, &text) {
+            let match_quality = signal_match_quality(signal, &text);
+            if match_quality <= 0.0 {
                 continue;
             }
 
@@ -214,7 +215,7 @@ impl SignalBook {
             }
 
             let mut delta = market_aware_delta(signal, market, &text);
-            delta *= signal.confidence * freshness;
+            delta *= signal.confidence * freshness * match_quality;
 
             if delta.abs() < 0.000_5 {
                 continue;
@@ -229,8 +230,12 @@ impl SignalBook {
             impact.confidence_delta += (0.015 * signal.confidence * freshness).min(0.03);
             impact.matched_signals += 1;
             impact.notes.push(format!(
-                "{} {} signal {} adjusts p_yes by {:+.3}",
-                signal.source, signal.key, signal.label, delta
+                "{} {} signal {} adjusts p_yes by {:+.3} (match {:.0}%)",
+                signal.source,
+                signal.key,
+                signal.label,
+                delta,
+                match_quality * 100.0
             ));
         }
 
@@ -240,14 +245,54 @@ impl SignalBook {
     }
 }
 
-fn signal_matches_market(signal: &ExternalSignal, normalized_text: &str) -> bool {
+fn signal_match_quality(signal: &ExternalSignal, normalized_text: &str) -> f64 {
     let mut terms = vec![signal.key.as_str()];
     terms.extend(signal.keywords.iter().map(String::as_str));
-
-    terms
+    let market_tokens = relevant_tokens(normalized_text)
         .into_iter()
-        .filter(|term| !term.is_empty())
-        .any(|term| normalized_text.contains(term))
+        .collect::<BTreeSet<_>>();
+    let mut best: f64 = 0.0;
+
+    for term in terms.into_iter().filter(|term| !term.is_empty()) {
+        let normalized_term = normalize_key(term);
+        if normalized_term.is_empty() {
+            continue;
+        }
+
+        let term_weight = term_relevance_weight(signal, &normalized_term);
+        if phrase_contains(normalized_text, &normalized_term) {
+            let quality = if normalized_term.split_whitespace().count() >= 2 {
+                1.0
+            } else {
+                0.70
+            };
+            best = best.max(quality * term_weight);
+            continue;
+        }
+
+        let term_tokens = relevant_tokens(&normalized_term);
+        if term_tokens.is_empty() {
+            continue;
+        }
+
+        let matched = term_tokens
+            .iter()
+            .filter(|token| market_tokens.contains(*token))
+            .count();
+        let ratio = matched as f64 / term_tokens.len() as f64;
+
+        let quality = match term_tokens.len() {
+            1 if matched == 1 => 0.55,
+            2 if ratio >= 1.0 => 0.90,
+            2 if ratio >= 0.5 => 0.45,
+            _ if ratio >= 0.75 => 0.85,
+            _ if ratio >= 0.50 => 0.55,
+            _ => 0.0,
+        };
+        best = best.max(quality * term_weight);
+    }
+
+    best
 }
 
 fn market_aware_delta(signal: &ExternalSignal, market: &Market, normalized_text: &str) -> f64 {
@@ -375,6 +420,60 @@ fn extract_percent_threshold(text: &str) -> Option<f64> {
 fn contains_any(text: &str, needles: &[&str]) -> bool {
     needles.iter().any(|needle| text.contains(needle))
 }
+
+fn phrase_contains(normalized_text: &str, normalized_term: &str) -> bool {
+    let padded_text = format!(" {normalized_text} ");
+    let padded_term = format!(" {normalized_term} ");
+    padded_text.contains(&padded_term)
+}
+
+fn relevant_tokens(value: &str) -> Vec<String> {
+    value
+        .split_whitespace()
+        .filter(|token| token.len() >= 4)
+        .filter(|token| !SIGNAL_STOPWORDS.contains(token))
+        .map(ToString::to_string)
+        .collect()
+}
+
+fn term_relevance_weight(signal: &ExternalSignal, normalized_term: &str) -> f64 {
+    let token_count = normalized_term.split_whitespace().count();
+    let normalized_key = normalize_key(&signal.key);
+
+    if signal.source == "news_api" && normalized_term == normalized_key && token_count >= 3 {
+        return 0.45;
+    }
+
+    if token_count >= 5 {
+        0.65
+    } else {
+        1.0
+    }
+}
+
+const SIGNAL_STOPWORDS: &[&str] = &[
+    "about",
+    "after",
+    "before",
+    "between",
+    "business",
+    "candidate",
+    "court",
+    "from",
+    "market",
+    "merger",
+    "news",
+    "official",
+    "president",
+    "presidential",
+    "probability",
+    "signal",
+    "team",
+    "that",
+    "this",
+    "will",
+    "with",
+];
 
 fn normalize_key(value: &str) -> String {
     value

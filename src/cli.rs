@@ -111,6 +111,10 @@ enum Commands {
         interval_seconds: u64,
         #[arg(long)]
         db: Option<PathBuf>,
+        #[arg(long)]
+        sync_resolutions: bool,
+        #[arg(long)]
+        resolution_limit: Option<usize>,
     },
     SyncResolutions {
         #[arg(long, default_value = "data/snapshots")]
@@ -307,7 +311,17 @@ pub fn run() -> Result<()> {
             iterations,
             interval_seconds,
             db,
-        } => collect_snapshots(&out_dir, limit, iterations, interval_seconds, db.as_deref()),
+            sync_resolutions,
+            resolution_limit,
+        } => collect_snapshots(
+            &out_dir,
+            limit,
+            iterations,
+            interval_seconds,
+            db.as_deref(),
+            sync_resolutions,
+            resolution_limit,
+        ),
         Commands::SyncResolutions {
             snapshots,
             limit,
@@ -820,6 +834,8 @@ fn collect_snapshots(
     iterations: usize,
     interval_seconds: u64,
     db: Option<&Path>,
+    sync_resolution_updates: bool,
+    resolution_limit: Option<usize>,
 ) -> Result<()> {
     if iterations == 0 {
         bail!("iterations must be greater than zero");
@@ -828,6 +844,12 @@ fn collect_snapshots(
     for iteration in 0..iterations {
         println!("Collection iteration {}/{}", iteration + 1, iterations);
         sync_markets(None, Some(out_dir), limit, db)?;
+        if sync_resolution_updates {
+            sync_resolutions(out_dir, resolution_limit, false, false, 0)?;
+            if let Some(db) = db {
+                store_snapshots(out_dir, db)?;
+            }
+        }
 
         if iteration + 1 < iterations {
             thread::sleep(Duration::from_secs(interval_seconds));
@@ -1251,6 +1273,7 @@ fn backtest(
             min_edge_threshold: min_edge,
             require_valid_quote: !allow_invalid_quote,
             max_side_spread: Some(max_spread),
+            ..RiskLimits::default()
         },
         signal_book,
     });
@@ -1328,6 +1351,8 @@ fn print_backtest_report(report: &BacktestReport, show_trades: usize) {
     println!("  win_rate: {:.2}%", report.win_rate * 100.0);
     println!("  open_positions: {}", report.open_positions);
     println!("  open_exposure: {:.2}", report.open_exposure);
+    println!("  brier_score: {:.4}", report.evaluation.brier_score);
+    println!("  evaluation_roi: {:.2}%", report.evaluation.roi * 100.0);
 
     if !report.category_stats.is_empty() {
         println!();
@@ -1347,6 +1372,41 @@ fn print_backtest_report(report: &BacktestReport, show_trades: usize) {
                 row.open_exposure,
                 row.win_rate * 100.0
             );
+        }
+    }
+
+    if report.evaluation.closed_trades > 0 || report.evaluation.open_trades > 0 {
+        println!();
+        println!("Predictor evaluation");
+        println!(
+            "  closed={} open={} invalid={} hit_rate={:.2}% avg_edge={:.3} staked={:.2}",
+            report.evaluation.closed_trades,
+            report.evaluation.open_trades,
+            report.evaluation.invalid_trades,
+            report.evaluation.hit_rate * 100.0,
+            report.evaluation.average_edge,
+            report.evaluation.staked
+        );
+
+        if !report.evaluation.edge_buckets.is_empty() {
+            println!();
+            println!("Edge bucket evaluation");
+            println!(
+                "{:<8} {:>7} {:>7} {:>8} {:>10} {:>10} {:>8}",
+                "edge", "closed", "open", "brier", "hit_rate", "realized", "roi"
+            );
+            for row in &report.evaluation.edge_buckets {
+                println!(
+                    "{:<8} {:>7} {:>7} {:>8.4} {:>9.2}% {:>10.2} {:>7.2}%",
+                    row.bucket,
+                    row.closed_trades,
+                    row.open_trades,
+                    row.brier_score,
+                    row.hit_rate * 100.0,
+                    row.realized_pnl,
+                    row.roi * 100.0
+                );
+            }
         }
     }
 
@@ -1522,6 +1582,7 @@ fn simulate(
             min_edge_threshold: min_edge,
             require_valid_quote: !allow_invalid_quote,
             max_side_spread: Some(max_spread),
+            ..RiskLimits::default()
         },
         signal_book,
     });

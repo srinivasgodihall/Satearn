@@ -23,6 +23,7 @@
           <a href="#signals">External Signals</a>
           <a href="#markets">Market Universe</a>
           <a href="#backtest">Backtest</a>
+          <a href="#evaluation">Evaluation</a>
         </nav>
 
         <div class="operator-card">
@@ -121,6 +122,8 @@
                   <th>YES ask</th>
                   <th>Liquidity</th>
                   <th>Signals</th>
+                  <th>Risk</th>
+                  <th>Why</th>
                 </tr>
               </thead>
               <tbody id="decision-rows"></tbody>
@@ -190,6 +193,29 @@
             <svg id="equity-chart" viewBox="0 0 900 240" role="img" aria-label="Backtest equity chart"></svg>
           </div>
           <div id="backtest-trades" class="trade-list"></div>
+        </section>
+
+        <section class="split" id="evaluation">
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">Calibration audit</p>
+                <h3>Predictor skill</h3>
+              </div>
+            </div>
+            <div id="evaluation-summary" class="metric-grid compact"></div>
+            <div id="evaluation-categories" class="mini-table"></div>
+          </article>
+
+          <article class="panel accent-panel">
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">Edge quality</p>
+                <h3>Bucket replay</h3>
+              </div>
+            </div>
+            <div id="edge-buckets" class="bucket-grid"></div>
+          </article>
         </section>
       </main>
     </div>

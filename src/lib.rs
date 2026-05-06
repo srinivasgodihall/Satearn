@@ -4,6 +4,7 @@ pub mod calibration;
 pub mod classify;
 pub mod cli;
 pub mod dashboard;
+pub mod evaluation;
 pub mod execution;
 pub mod features;
 pub mod ingestion;

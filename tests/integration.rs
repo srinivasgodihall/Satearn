@@ -108,6 +108,7 @@ fn paper_trader_opens_and_resolves_profitable_trade() {
             min_edge_threshold: -0.05,
             require_valid_quote: true,
             max_side_spread: Some(0.25),
+            ..RiskLimits::default()
         },
         signal_book: None,
     });
@@ -153,6 +154,29 @@ fn risk_rejects_invalid_quote_when_required() {
 
     let rejection = risk.approve(&portfolio, &market, &decision).unwrap_err();
     assert!(rejection.contains("quote failed sanity checks"));
+}
+
+#[test]
+fn risk_rejects_low_confidence_longshot() {
+    let market = Market {
+        yes_bid: 0.009,
+        yes_ask: 0.010,
+        no_bid: 0.980,
+        no_ask: 0.990,
+        liquidity: 100_000.0,
+        ..sample_market("Will a longshot happen?")
+    };
+    let prediction = Prediction::new("test", 0.13, 0.40, "test");
+    let strategy = StrategyEngine::new(StrategyConfig {
+        execution_buffer: 0.0,
+        minimum_edge_threshold: 0.03,
+    });
+    let decision = strategy.evaluate(&market, &prediction);
+    let risk = RiskEngine::new(RiskLimits::default());
+    let portfolio = Portfolio::new(1_000.0);
+
+    let rejection = risk.approve(&portfolio, &market, &decision).unwrap_err();
+    assert!(rejection.contains("longshot confidence"));
 }
 
 #[test]

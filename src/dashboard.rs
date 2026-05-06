@@ -2,6 +2,7 @@ use crate::{
     backtest::{BacktestConfig, Backtester},
     classify::MarketClassifier,
     ingestion::MarketLoader,
+    portfolio::{Portfolio, RiskEngine, RiskLimits},
     predictors::PredictorRegistry,
     rules::RuleParser,
     schema::{Market, MarketCategory},
@@ -264,6 +265,8 @@ pub struct DecisionRow {
     signal_matches: usize,
     signal_delta: f64,
     signal_notes: Vec<String>,
+    risk_approved: bool,
+    risk_reason: String,
     rationale: String,
     rules_summary: String,
 }
@@ -309,6 +312,9 @@ pub struct BacktestQuery {
 #[derive(Debug, Serialize)]
 pub struct BacktestUiResponse {
     summary: BacktestSummary,
+    evaluation: BacktestEvaluation,
+    evaluation_categories: Vec<BacktestEvaluationCategory>,
+    edge_buckets: Vec<BacktestEdgeBucket>,
     categories: Vec<BacktestCategoryRow>,
     checkpoints: Vec<BacktestCheckpoint>,
     trades: Vec<BacktestTradeRow>,
@@ -328,6 +334,43 @@ pub struct BacktestSummary {
     win_rate: f64,
     open_positions: usize,
     open_exposure: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BacktestEvaluation {
+    closed_trades: usize,
+    open_trades: usize,
+    invalid_trades: usize,
+    brier_score: f64,
+    hit_rate: f64,
+    average_edge: f64,
+    realized_pnl: f64,
+    staked: f64,
+    roi: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BacktestEvaluationCategory {
+    category: String,
+    closed_trades: usize,
+    open_trades: usize,
+    brier_score: f64,
+    hit_rate: f64,
+    average_edge: f64,
+    realized_pnl: f64,
+    roi: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BacktestEdgeBucket {
+    bucket: String,
+    closed_trades: usize,
+    open_trades: usize,
+    brier_score: f64,
+    hit_rate: f64,
+    average_edge: f64,
+    realized_pnl: f64,
+    roi: f64,
 }
 
 #[derive(Debug, Serialize)]
@@ -554,7 +597,7 @@ fn build_backtest(state: &DashboardState, query: &BacktestQuery) -> Result<Backt
             execution_buffer: query.execution_buffer.unwrap_or(0.02),
             minimum_edge_threshold: query.min_edge.unwrap_or(0.03),
         },
-        risk: crate::portfolio::RiskLimits {
+        risk: RiskLimits {
             max_position_per_market: 250.0,
             max_exposure_per_category: 750.0,
             max_total_open_positions: query.max_open_positions.unwrap_or(12),
@@ -562,6 +605,7 @@ fn build_backtest(state: &DashboardState, query: &BacktestQuery) -> Result<Backt
             min_edge_threshold: query.min_edge.unwrap_or(0.03),
             require_valid_quote: true,
             max_side_spread: Some(query.max_spread.unwrap_or(0.25)),
+            ..crate::portfolio::RiskLimits::default()
         },
         signal_book: load_optional_signal_book(state.signals_path.as_deref())?,
     });
@@ -582,6 +626,47 @@ fn build_backtest(state: &DashboardState, query: &BacktestQuery) -> Result<Backt
             open_positions: report.open_positions,
             open_exposure: report.open_exposure,
         },
+        evaluation: BacktestEvaluation {
+            closed_trades: report.evaluation.closed_trades,
+            open_trades: report.evaluation.open_trades,
+            invalid_trades: report.evaluation.invalid_trades,
+            brier_score: report.evaluation.brier_score,
+            hit_rate: report.evaluation.hit_rate,
+            average_edge: report.evaluation.average_edge,
+            realized_pnl: report.evaluation.realized_pnl,
+            staked: report.evaluation.staked,
+            roi: report.evaluation.roi,
+        },
+        evaluation_categories: report
+            .evaluation
+            .category_rows
+            .into_iter()
+            .map(|row| BacktestEvaluationCategory {
+                category: row.category.to_string(),
+                closed_trades: row.closed_trades,
+                open_trades: row.open_trades,
+                brier_score: row.brier_score,
+                hit_rate: row.hit_rate,
+                average_edge: row.average_edge,
+                realized_pnl: row.realized_pnl,
+                roi: row.roi,
+            })
+            .collect(),
+        edge_buckets: report
+            .evaluation
+            .edge_buckets
+            .into_iter()
+            .map(|row| BacktestEdgeBucket {
+                bucket: row.bucket,
+                closed_trades: row.closed_trades,
+                open_trades: row.open_trades,
+                brier_score: row.brier_score,
+                hit_rate: row.hit_rate,
+                average_edge: row.average_edge,
+                realized_pnl: row.realized_pnl,
+                roi: row.roi,
+            })
+            .collect(),
         categories: report
             .category_stats
             .into_iter()
@@ -655,6 +740,14 @@ fn compute_decisions(state: &DashboardState, query: &DecisionQuery) -> Result<De
     let require_valid_quote = query.require_valid_quote.unwrap_or(false);
     let max_spread = query.max_spread;
     let only_trades = query.only_trades.unwrap_or(false);
+    let risk = RiskEngine::new(RiskLimits {
+        min_market_liquidity: min_liquidity.max(10_000.0),
+        min_edge_threshold: query.min_edge.unwrap_or(0.03),
+        require_valid_quote: query.require_valid_quote.unwrap_or(true),
+        max_side_spread: Some(max_spread.unwrap_or(0.25)),
+        ..RiskLimits::default()
+    });
+    let risk_portfolio = Portfolio::new(10_000.0);
     let mut rows = Vec::new();
 
     for market in markets {
@@ -688,6 +781,16 @@ fn compute_decisions(state: &DashboardState, query: &DecisionQuery) -> Result<De
             .unwrap_or_default();
         let prediction = predictors.predict(category, &market, &rules);
         let decision = strategy.evaluate(&market, &prediction);
+        let (risk_approved, risk_reason) = match risk.approve(&risk_portfolio, &market, &decision) {
+            Ok(approved) => (
+                true,
+                format!(
+                    "passes single-trade risk gate; stake {:.2} at {:.3}",
+                    approved.stake, approved.price
+                ),
+            ),
+            Err(reason) => (false, reason),
+        };
 
         if only_trades && decision.action == TradeAction::NoTrade {
             continue;
@@ -715,6 +818,8 @@ fn compute_decisions(state: &DashboardState, query: &DecisionQuery) -> Result<De
             signal_matches: signal_impact.matched_signals,
             signal_delta: signal_impact.probability_delta,
             signal_notes: signal_impact.notes.into_iter().take(3).collect(),
+            risk_approved,
+            risk_reason,
             rationale: prediction.rationale,
             rules_summary: rules.settlement_summary,
         });
