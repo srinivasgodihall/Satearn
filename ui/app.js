@@ -3,6 +3,9 @@ const state = {
   category: "",
   marketCategory: "",
   marketSearch: "",
+  signalResponse: null,
+  navFloating: localStorage.getItem("satearn-nav-floating") === "true",
+  navCollapsed: localStorage.getItem("satearn-nav-collapsed") === "true",
 };
 
 const fmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
@@ -97,6 +100,7 @@ async function loadOverview() {
   try {
     const overview = await fetchJson("/api/overview");
     state.overview = overview;
+    if (state.signalResponse) renderSignalCoverage(state.signalResponse);
     $("#runtime-status").textContent = `${overview.market_count} markets loaded`;
     $("#runtime-paths").textContent = `${overview.data_path} | ${overview.signals_path || "no signals"}`;
     $("#overview-metrics").innerHTML = [
@@ -106,7 +110,6 @@ async function loadOverview() {
       metric("Resolved", compact(overview.resolved_count), "Markets with known outcome"),
     ].join("");
     renderBars("#category-bars", overview.category_counts);
-    renderBars("#signal-bars", overview.signal_counts);
     renderActionMix(overview.action_counts);
   } catch (error) {
     $("#runtime-status").textContent = "Dashboard error";
@@ -299,11 +302,19 @@ async function loadMarkets() {
 
 async function loadSignals() {
   setLoading("#signal-list", "Loading signals");
+  setLoading("#signal-coverage", "Checking signal book");
   try {
     const data = await fetchJson("/api/signals", { limit: 18 });
+    state.signalResponse = data;
+    renderSignalCoverage(data);
     renderBars("#signal-bars", data.counts);
     if (data.signals.length === 0) {
-      $("#signal-list").innerHTML = `<div class="empty">No external signals loaded.</div>`;
+      $("#signal-list").innerHTML = `
+        <div class="empty">
+          No external signals loaded. Start the dashboard with <strong>--signals data/demo/signals/combined_latest.json</strong>
+          or run <strong>demo-data</strong> first.
+        </div>
+      `;
       return;
     }
     $("#signal-list").innerHTML = data.signals
@@ -323,8 +334,40 @@ async function loadSignals() {
       )
       .join("");
   } catch (error) {
+    renderError("#signal-coverage", error);
+    renderError("#signal-bars", error);
     renderError("#signal-list", error);
   }
+}
+
+function renderSignalCoverage(data) {
+  const node = $("#signal-coverage");
+  if (!node) return;
+
+  const total = data.total ?? data.signals?.length ?? 0;
+  const source = state.overview?.signals_path || "no signal path supplied";
+  if (!total) {
+    node.innerHTML = `
+      <article class="coverage-card warning">
+        <strong>No signal book loaded</strong>
+        <span>Signal coverage depends on the <code>--signals</code> file passed to <code>serve-ui</code>.</span>
+        <span>Current source: ${escapeHtml(source)}</span>
+      </article>
+    `;
+    return;
+  }
+
+  const categoryText = data.counts?.length
+    ? data.counts.map((row) => `${row.label}: ${compact(row.count)}`).join(" | ")
+    : "No category counts returned";
+
+  node.innerHTML = `
+    <article class="coverage-card">
+      <strong>${compact(total)} external signals loaded</strong>
+      <span>${escapeHtml(categoryText)}</span>
+      <span>Source: ${escapeHtml(source)}</span>
+    </article>
+  `;
 }
 
 async function loadBacktest() {
@@ -586,6 +629,7 @@ function renderBacktestTrades(trades) {
 }
 
 function bindControls() {
+  initSidebarControls();
   $("#refresh-all").addEventListener("click", init);
   $("#refresh-backtest").addEventListener("click", loadBacktest);
   $("#refresh-comparison").addEventListener("click", () => {
@@ -601,6 +645,76 @@ function bindControls() {
   ["#bt-min-edge", "#bt-min-liquidity", "#bt-max-spread"].forEach((selector) => {
     $(selector).addEventListener("change", loadBacktest);
   });
+}
+
+function initSidebarControls() {
+  const shell = document.querySelector(".shell");
+  const sidebar = document.querySelector(".sidebar");
+  const collapseButton = $("#sidebar-collapse");
+  const modeButton = $("#sidebar-mode");
+  const grip = $("#sidebar-grip");
+  if (!shell || !sidebar || !collapseButton || !modeButton || !grip) return;
+
+  const apply = () => {
+    shell.classList.toggle("nav-collapsed", state.navCollapsed);
+    shell.classList.toggle("nav-floating", state.navFloating);
+    collapseButton.textContent = state.navCollapsed ? "Expand" : "Collapse";
+    modeButton.textContent = state.navFloating ? "Dock nav" : "Float nav";
+    collapseButton.setAttribute("aria-pressed", String(state.navCollapsed));
+    modeButton.setAttribute("aria-pressed", String(state.navFloating));
+    localStorage.setItem("satearn-nav-collapsed", String(state.navCollapsed));
+    localStorage.setItem("satearn-nav-floating", String(state.navFloating));
+  };
+
+  const savedLeft = localStorage.getItem("satearn-nav-left");
+  const savedTop = localStorage.getItem("satearn-nav-top");
+  if (savedLeft) sidebar.style.setProperty("--nav-left", savedLeft);
+  if (savedTop) sidebar.style.setProperty("--nav-top", savedTop);
+
+  collapseButton.addEventListener("click", () => {
+    state.navCollapsed = !state.navCollapsed;
+    apply();
+  });
+
+  modeButton.addEventListener("click", () => {
+    state.navFloating = !state.navFloating;
+    apply();
+  });
+
+  grip.addEventListener("pointerdown", (event) => {
+    state.navFloating = true;
+    apply();
+    grip.setPointerCapture(event.pointerId);
+
+    const rect = sidebar.getBoundingClientRect();
+    const offsetX = event.clientX - rect.left;
+    const offsetY = event.clientY - rect.top;
+
+    const move = (moveEvent) => {
+      const maxLeft = Math.max(12, window.innerWidth - sidebar.offsetWidth - 12);
+      const maxTop = Math.max(12, window.innerHeight - sidebar.offsetHeight - 12);
+      const left = Math.min(Math.max(12, moveEvent.clientX - offsetX), maxLeft);
+      const top = Math.min(Math.max(12, moveEvent.clientY - offsetY), maxTop);
+      const leftValue = `${Math.round(left)}px`;
+      const topValue = `${Math.round(top)}px`;
+      sidebar.style.setProperty("--nav-left", leftValue);
+      sidebar.style.setProperty("--nav-top", topValue);
+      localStorage.setItem("satearn-nav-left", leftValue);
+      localStorage.setItem("satearn-nav-top", topValue);
+    };
+
+    const stop = () => {
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", stop);
+      grip.removeEventListener("pointercancel", stop);
+    };
+
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", stop);
+    grip.addEventListener("pointercancel", stop);
+  });
+
+  apply();
 }
 
 function debounce(fn, delay) {

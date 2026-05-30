@@ -9,6 +9,7 @@
   <body>
     <div class="shell">
       <aside class="sidebar" aria-label="Dashboard navigation">
+        <div class="sidebar-grip" id="sidebar-grip" title="Drag when floating">Move nav</div>
         <div class="brand">
           <div class="brand-mark">ST</div>
           <div>
@@ -17,15 +18,20 @@
           </div>
         </div>
 
+        <div class="sidebar-actions">
+          <button class="sidebar-button" id="sidebar-collapse" type="button">Collapse</button>
+          <button class="sidebar-button" id="sidebar-mode" type="button">Float nav</button>
+        </div>
+
         <nav class="nav">
-          <a href="#overview">Overview</a>
-          <a href="#decisions">Decision Engine</a>
-          <a href="#explainability">Explainability</a>
-          <a href="#signals">External Signals</a>
-          <a href="#markets">Market Universe</a>
-          <a href="#backtest">Backtest</a>
-          <a href="#evaluation">Evaluation</a>
-          <a href="#competition">Strategy Lab</a>
+          <a href="#overview" data-short="OV">Overview</a>
+          <a href="#decisions" data-short="DE">Decision Engine</a>
+          <a href="#explainability" data-short="WX">Explainability</a>
+          <a href="#signals" data-short="SG">External Signals</a>
+          <a href="#markets" data-short="MK">Market Universe</a>
+          <a href="#backtest" data-short="BT">Backtest</a>
+          <a href="#evaluation" data-short="EV">Evaluation</a>
+          <a href="#competition" data-short="LB">Strategy Lab</a>
         </nav>
 
         <div class="operator-card">
@@ -151,6 +157,7 @@
                 <h3>Signal coverage</h3>
               </div>
             </div>
+            <div id="signal-coverage" class="signal-coverage"></div>
             <div id="signal-bars" class="bar-stack"></div>
           </article>
 
