@@ -75,8 +75,7 @@ select {
 }
 
 .sidebar {
-  position: sticky;
-  top: 18px;
+  position: relative;
   min-width: 0;
   height: calc(100vh - 36px);
   padding: 26px;
@@ -90,7 +89,7 @@ select {
 }
 
 .shell.nav-floating .sidebar {
-  position: fixed;
+  position: absolute;
   top: var(--nav-top, 18px);
   left: var(--nav-left, 18px);
   z-index: 20;
@@ -1044,7 +1043,7 @@ td {
   }
 
   .shell.nav-floating .sidebar {
-    position: fixed;
+    position: absolute;
   }
 
   .operator-card {

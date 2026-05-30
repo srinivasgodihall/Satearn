@@ -706,10 +706,11 @@ function initSidebarControls() {
     const offsetY = event.clientY - rect.top;
 
     const move = (moveEvent) => {
-      const maxLeft = Math.max(12, window.innerWidth - sidebar.offsetWidth - 12);
-      const maxTop = Math.max(12, window.innerHeight - sidebar.offsetHeight - 12);
-      const left = Math.min(Math.max(12, moveEvent.clientX - offsetX), maxLeft);
-      const top = Math.min(Math.max(12, moveEvent.clientY - offsetY), maxTop);
+      const doc = document.documentElement;
+      const maxLeft = Math.max(12, doc.scrollWidth - sidebar.offsetWidth - 12);
+      const maxTop = Math.max(12, doc.scrollHeight - sidebar.offsetHeight - 12);
+      const left = Math.min(Math.max(12, moveEvent.pageX - offsetX), maxLeft);
+      const top = Math.min(Math.max(12, moveEvent.pageY - offsetY), maxTop);
       const leftValue = `${Math.round(left)}px`;
       const topValue = `${Math.round(top)}px`;
       sidebar.style.setProperty("--nav-left", leftValue);
