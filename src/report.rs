@@ -1,6 +1,10 @@
 use crate::{
     backtest::{BacktestConfig, BacktestReport, Backtester},
     classify::MarketClassifier,
+    competition::{
+        run_strategy_comparison, run_stress_test, CompetitionConfig, StrategyComparisonReport,
+        StressTestReport,
+    },
     portfolio::RiskLimits,
     signals::load_signal_book,
     snapshots::{list_snapshot_summaries, MarketSnapshot, SnapshotSummary},
@@ -80,7 +84,21 @@ pub fn write_capstone_report(config: &ReportConfig) -> Result<ReportWriteSummary
         signal_book,
     });
     let report = backtester.run_with_paths(snapshots.clone())?;
-    let markdown = render_markdown(config, &snapshots, &report, market_count);
+    let competition_config = CompetitionConfig {
+        snapshots_path: config.snapshots_path.clone(),
+        signals_path: config.signals_path.clone(),
+        bankroll: config.bankroll,
+    };
+    let strategy_comparison = run_strategy_comparison(&competition_config)?;
+    let stress_test = run_stress_test(&competition_config)?;
+    let markdown = render_markdown(
+        config,
+        &snapshots,
+        &report,
+        &strategy_comparison,
+        &stress_test,
+        market_count,
+    );
 
     if let Some(parent) = config.out_path.parent() {
         std::fs::create_dir_all(parent)
@@ -103,6 +121,8 @@ fn render_markdown(
     config: &ReportConfig,
     snapshots: &[(MarketSnapshot, Option<PathBuf>)],
     report: &BacktestReport,
+    strategy_comparison: &StrategyComparisonReport,
+    stress_test: &StressTestReport,
     market_count: usize,
 ) -> String {
     let latest_snapshot = snapshots
@@ -205,6 +225,43 @@ fn render_markdown(
                 row.brier_score,
                 row.hit_rate * 100.0,
                 row.roi * 100.0
+            ));
+        }
+        out.push('\n');
+    }
+
+    if !strategy_comparison.rows.is_empty() {
+        out.push_str("## Strategy Comparison\n\n");
+        out.push_str("| Strategy | Opened | Closed | Final equity | Brier | ROI | Max DD | Risk rejected |\n|---|---:|---:|---:|---:|---:|---:|---:|\n");
+        for row in &strategy_comparison.rows {
+            out.push_str(&format!(
+                "| {} | {} | {} | ${:.2} | {:.4} | {:.2}% | {:.2}% | {} |\n",
+                row.name,
+                row.trades_opened,
+                row.trades_closed,
+                row.final_equity,
+                row.brier_score,
+                row.roi * 100.0,
+                row.max_drawdown * 100.0,
+                row.risk_rejected
+            ));
+        }
+        out.push('\n');
+    }
+
+    if !stress_test.rows.is_empty() {
+        out.push_str("## Risk Stress Test\n\n");
+        out.push_str("| Scenario | Opened | Closed | Final equity | Equity delta | PnL delta | Max DD |\n|---|---:|---:|---:|---:|---:|---:|\n");
+        for row in &stress_test.rows {
+            out.push_str(&format!(
+                "| {} | {} | {} | ${:.2} | ${:.2} | ${:.2} | {:.2}% |\n",
+                row.name,
+                row.trades_opened,
+                row.trades_closed,
+                row.final_equity,
+                row.equity_delta,
+                row.pnl_delta,
+                row.max_drawdown * 100.0
             ));
         }
         out.push('\n');

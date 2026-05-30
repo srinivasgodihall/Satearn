@@ -166,6 +166,7 @@ async function loadDecisions() {
       require_valid_quote: $("#valid-quote").checked,
     });
     const rows = data.decisions;
+    renderExplainability(rows);
     $("#decision-rows").innerHTML = rows
       .map(
         (row) => `
@@ -209,6 +210,48 @@ async function loadDecisions() {
   } catch (error) {
     renderError("#decision-rows", error);
   }
+}
+
+function renderExplainability(rows) {
+  const node = $("#explainability-cards");
+  if (!node) return;
+
+  const candidates = rows
+    .filter((row) => row.action !== "NO_TRADE" || row.signal_matches > 0)
+    .slice(0, 4);
+
+  if (candidates.length === 0) {
+    node.innerHTML = `<div class="empty">No explainable candidates under the current filters.</div>`;
+    return;
+  }
+
+  node.innerHTML = candidates
+    .map((row) => {
+      const isNoTrade = row.action === "NO_TRADE";
+      const side = row.action === "BUY_NO" ? "NO" : row.action === "BUY_YES" ? "YES" : "NONE";
+      const ask = row.action === "BUY_NO" ? row.no_ask : row.yes_ask;
+      const probability = row.action === "BUY_NO" ? row.p_no : row.p_yes;
+      return `
+        <article class="explain-card">
+          <div class="explain-topline">
+            <span class="tag ${actionClass(row.action)}">${escapeHtml(row.action)}</span>
+            <span class="risk-badge ${row.risk_approved ? "approved" : "rejected"}">${row.risk_approved ? "risk ok" : "risk blocked"}</span>
+          </div>
+          <strong>${escapeHtml(row.title)}</strong>
+          <div class="explain-steps">
+            <div><span>Side</span><b>${escapeHtml(side)}</b></div>
+            <div><span>${isNoTrade ? "Reference ask" : "Tradable ask"}</span><b>${ask.toFixed(3)}</b></div>
+            <div><span>Predicted probability</span><b>${pct.format(probability)}</b></div>
+            <div><span>Edge after buffer</span><b>${edge(row.selected_edge)}</b></div>
+            <div><span>Signals matched</span><b>${row.signal_matches}</b></div>
+            <div><span>Confidence</span><b>${pct.format(row.confidence)}</b></div>
+          </div>
+          <p>${escapeHtml(shortReason(row.rationale, 260))}</p>
+          <small>${escapeHtml(shortReason(row.risk_reason, 150))}</small>
+        </article>
+      `;
+    })
+    .join("");
 }
 
 async function loadMarkets() {
@@ -311,6 +354,82 @@ async function loadBacktest() {
     renderError("#backtest-diagnostics", error);
     $("#equity-chart").innerHTML = "";
     renderError("#evaluation-summary", error);
+  }
+}
+
+async function loadComparison() {
+  setLoading("#strategy-comparison", "Comparing strategies");
+  try {
+    const data = await fetchJson("/api/compare");
+    if (!data.rows.length) {
+      $("#strategy-comparison").innerHTML = `<div class="empty">No comparison rows available.</div>`;
+      return;
+    }
+
+    $("#strategy-comparison").innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>Strategy</th>
+            <th>Trades</th>
+            <th>Equity</th>
+            <th>Brier</th>
+            <th>ROI</th>
+            <th>Drawdown</th>
+            <th>Rejected</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${data.rows
+            .map(
+              (row) => `
+                <tr>
+                  <td>
+                    <strong>${escapeHtml(row.name)}</strong>
+                    <span class="subtext">${escapeHtml(row.description)}</span>
+                  </td>
+                  <td>${compact(row.trades_opened)}<span class="subtext">${compact(row.trades_closed)} closed</span></td>
+                  <td>${money.format(row.final_equity)}<span class="subtext">${money.format(row.realized_pnl)} realized</span></td>
+                  <td>${row.brier_score.toFixed(4)}</td>
+                  <td>${pct.format(row.roi)}</td>
+                  <td>${pct.format(row.max_drawdown)}</td>
+                  <td>${compact(row.risk_rejected)}</td>
+                </tr>
+              `,
+            )
+            .join("")}
+        </tbody>
+      </table>
+    `;
+  } catch (error) {
+    renderError("#strategy-comparison", error);
+  }
+}
+
+async function loadStressTest() {
+  setLoading("#stress-test", "Running stress scenarios");
+  try {
+    const data = await fetchJson("/api/stress");
+    if (!data.rows.length) {
+      $("#stress-test").innerHTML = `<div class="empty">No stress rows available.</div>`;
+      return;
+    }
+
+    $("#stress-test").innerHTML = data.rows
+      .map(
+        (row) => `
+          <article class="bucket-card stress-card">
+            <p class="eyebrow">${escapeHtml(row.name)}</p>
+            <strong>${money.format(row.final_equity)}</strong>
+            <span>${escapeHtml(row.shock)}</span>
+            <span>Equity delta ${money.format(row.equity_delta)} | PnL delta ${money.format(row.pnl_delta)}</span>
+            <span>${compact(row.trades_opened)} opened / ${compact(row.trades_closed)} closed | DD ${pct.format(row.max_drawdown)}</span>
+          </article>
+        `,
+      )
+      .join("");
+  } catch (error) {
+    renderError("#stress-test", error);
   }
 }
 
@@ -469,6 +588,10 @@ function renderBacktestTrades(trades) {
 function bindControls() {
   $("#refresh-all").addEventListener("click", init);
   $("#refresh-backtest").addEventListener("click", loadBacktest);
+  $("#refresh-comparison").addEventListener("click", () => {
+    loadComparison();
+    loadStressTest();
+  });
   ["#decision-category", "#min-liquidity", "#max-spread", "#valid-quote"].forEach((selector) => {
     $(selector).addEventListener("change", loadDecisions);
   });
@@ -495,6 +618,8 @@ async function init() {
     loadMarkets(),
     loadSignals(),
     loadBacktest(),
+    loadComparison(),
+    loadStressTest(),
   ]);
 }
 

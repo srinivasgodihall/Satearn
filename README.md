@@ -14,6 +14,7 @@
 - Predictor evaluation with Brier score, hit rate, ROI, edge-bucket replay, and category-level calibration views.
 - Deterministic capstone demo dataset generation for offline dashboard/backtest demos.
 - Markdown capstone report export for grading and review.
+- Strategy comparison and risk stress-test modes for evaluator-facing model/risk analysis.
 - Optional external signal ingestion for crypto prices, macro series, sports odds, polling CSV feeds, and news/event verification.
 - SQLite snapshot storage for local research and auditability.
 - Scheduled snapshot collection from the CLI, with optional resolution syncing and SQLite persistence.
@@ -44,6 +45,7 @@ src/
   main.rs
   lib.rs
   cli.rs
+  competition.rs
   dashboard.rs
   demo.rs
   evaluation.rs
@@ -102,6 +104,7 @@ tests/
 - `store`: persists snapshot envelopes and normalized market rows into SQLite.
 - `execution`: defines a safe execution adapter interface and preview-only implementation.
 - `dashboard`: serves a local read-only web UI and JSON APIs over the existing Rust engine.
+- `competition`: compares strategy variants and runs stress-test scenarios over the same snapshots.
 - `demo`: generates deterministic offline capstone snapshots and signals.
 - `report`: exports a markdown capstone report from snapshots, signals, backtests, and evaluation metrics.
 - `cli`: provides a runnable operator surface without adding live execution.
@@ -134,11 +137,25 @@ Generate a markdown capstone report:
 cargo run -- report --snapshots data/demo/snapshots --signals data/demo/signals/combined_latest.json --out reports/capstone_report.md
 ```
 
+Compare strategy variants:
+
+```bash
+cargo run -- compare-strategies --snapshots data/demo/snapshots --signals data/demo/signals/combined_latest.json
+```
+
+Run risk stress tests:
+
+```bash
+cargo run -- stress-test --snapshots data/demo/snapshots --signals data/demo/signals/combined_latest.json
+```
+
 Capstone demo workflow:
 
 ```bash
 cargo run -- demo-data
 cargo run -- backtest --snapshots data/demo/snapshots --signals data/demo/signals/combined_latest.json --show-trades 20
+cargo run -- compare-strategies --snapshots data/demo/snapshots --signals data/demo/signals/combined_latest.json
+cargo run -- stress-test --snapshots data/demo/snapshots --signals data/demo/signals/combined_latest.json
 cargo run -- report --snapshots data/demo/snapshots --signals data/demo/signals/combined_latest.json --out reports/capstone_report.md
 cargo run -- demo
 ```

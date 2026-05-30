@@ -1,6 +1,10 @@
 use crate::{
     backtest::{BacktestConfig, Backtester},
     classify::MarketClassifier,
+    competition::{
+        run_strategy_comparison, run_stress_test, CompetitionConfig, StrategyComparisonRow,
+        StressScenarioRow,
+    },
     ingestion::MarketLoader,
     portfolio::{Portfolio, RiskEngine, RiskLimits},
     predictors::PredictorRegistry,
@@ -79,6 +83,8 @@ pub async fn serve(config: DashboardConfig) -> Result<()> {
         .route("/api/decisions", get(api_decisions))
         .route("/api/signals", get(api_signals))
         .route("/api/backtest", get(api_backtest))
+        .route("/api/compare", get(api_compare))
+        .route("/api/stress", get(api_stress))
         .with_state(state);
     let listener = tokio::net::TcpListener::bind(address)
         .await
@@ -157,6 +163,18 @@ async fn api_backtest(
     Query(query): Query<BacktestQuery>,
 ) -> Result<Json<BacktestUiResponse>, DashboardError> {
     Ok(Json(build_backtest(&state, &query)?))
+}
+
+async fn api_compare(
+    State(state): State<Arc<DashboardState>>,
+) -> Result<Json<StrategyComparisonUiResponse>, DashboardError> {
+    Ok(Json(build_strategy_comparison(&state)?))
+}
+
+async fn api_stress(
+    State(state): State<Arc<DashboardState>>,
+) -> Result<Json<StressTestUiResponse>, DashboardError> {
+    Ok(Json(build_stress_test(&state)?))
 }
 
 #[derive(Debug, Serialize)]
@@ -424,6 +442,16 @@ pub struct BacktestTradeRow {
     opened_at: DateTime<Utc>,
     resolved_outcome: Option<String>,
     pnl: Option<f64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct StrategyComparisonUiResponse {
+    rows: Vec<StrategyComparisonRow>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct StressTestUiResponse {
+    rows: Vec<StressScenarioRow>,
 }
 
 fn build_overview(state: &DashboardState) -> Result<OverviewResponse> {
@@ -752,6 +780,26 @@ fn build_backtest(state: &DashboardState, query: &BacktestQuery) -> Result<Backt
             })
             .collect(),
     })
+}
+
+fn build_strategy_comparison(state: &DashboardState) -> Result<StrategyComparisonUiResponse> {
+    let report = run_strategy_comparison(&CompetitionConfig {
+        snapshots_path: state.snapshots_path.clone(),
+        signals_path: state.signals_path.clone(),
+        bankroll: 10_000.0,
+    })?;
+
+    Ok(StrategyComparisonUiResponse { rows: report.rows })
+}
+
+fn build_stress_test(state: &DashboardState) -> Result<StressTestUiResponse> {
+    let report = run_stress_test(&CompetitionConfig {
+        snapshots_path: state.snapshots_path.clone(),
+        signals_path: state.signals_path.clone(),
+        bankroll: 10_000.0,
+    })?;
+
+    Ok(StressTestUiResponse { rows: report.rows })
 }
 
 fn compute_decisions(state: &DashboardState, query: &DecisionQuery) -> Result<DecisionsResponse> {

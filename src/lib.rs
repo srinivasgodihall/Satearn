@@ -3,6 +3,7 @@ pub mod backtest;
 pub mod calibration;
 pub mod classify;
 pub mod cli;
+pub mod competition;
 pub mod dashboard;
 pub mod demo;
 pub mod evaluation;

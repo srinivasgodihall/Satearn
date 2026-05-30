@@ -513,6 +513,72 @@ td {
   gap: 12px;
 }
 
+.explain-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.explain-card {
+  padding: 18px;
+  background:
+    linear-gradient(145deg, rgba(255, 250, 240, 0.92), rgba(235, 226, 205, 0.72)),
+    rgba(255, 250, 240, 0.82);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.explain-topline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.explain-card strong {
+  display: block;
+  margin-bottom: 12px;
+  line-height: 1.1;
+}
+
+.explain-card p,
+.explain-card small {
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.explain-steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.explain-steps div {
+  padding: 10px;
+  background: rgba(23, 21, 15, 0.05);
+  border-radius: var(--radius-sm);
+}
+
+.explain-steps span,
+.explain-steps b {
+  display: block;
+}
+
+.explain-steps span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.explain-steps b {
+  margin-top: 4px;
+  font-size: 1.1rem;
+}
+
 .signal-item,
 .trade-item,
 .market-card {
@@ -657,6 +723,10 @@ td {
   line-height: 1.5;
 }
 
+.stress-card strong {
+  font-size: 1.8rem;
+}
+
 #equity-chart {
   display: block;
   width: 100%;
@@ -722,6 +792,7 @@ td {
   .metric-grid,
   .metric-grid.compact,
   .market-grid,
+  .explain-grid,
   .action-mix,
   .bucket-grid {
     grid-template-columns: 1fr;

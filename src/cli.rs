@@ -5,6 +5,7 @@ use crate::{
     },
     backtest::{BacktestConfig, BacktestReport, Backtester},
     classify::MarketClassifier,
+    competition::{run_strategy_comparison, run_stress_test, CompetitionConfig},
     dashboard::{serve_blocking, DashboardConfig},
     demo::write_demo_dataset,
     execution::{ExecutionAdapter, ExecutionOrder, PreviewExecutionAdapter},
@@ -81,6 +82,22 @@ enum Commands {
         max_spread: f64,
         #[arg(long, default_value_t = 12)]
         max_open_positions: usize,
+    },
+    CompareStrategies {
+        #[arg(long, default_value = "data/demo/snapshots")]
+        snapshots: PathBuf,
+        #[arg(long, default_value = "data/demo/signals/combined_latest.json")]
+        signals: PathBuf,
+        #[arg(long, default_value_t = 10_000.0)]
+        bankroll: f64,
+    },
+    StressTest {
+        #[arg(long, default_value = "data/demo/snapshots")]
+        snapshots: PathBuf,
+        #[arg(long, default_value = "data/demo/signals/combined_latest.json")]
+        signals: PathBuf,
+        #[arg(long, default_value_t = 10_000.0)]
+        bankroll: f64,
     },
     SyncSignals {
         #[arg(long, value_enum)]
@@ -375,6 +392,73 @@ fn report(
     Ok(())
 }
 
+fn compare_strategies(snapshots: &Path, signals: &Path, bankroll: f64) -> Result<()> {
+    let report = run_strategy_comparison(&CompetitionConfig {
+        snapshots_path: snapshots.to_path_buf(),
+        signals_path: signals.exists().then(|| signals.to_path_buf()),
+        bankroll,
+    })?;
+
+    println!("Strategy comparison");
+    println!("  snapshots: {}", snapshots.display());
+    println!("  signals: {}", signals.display());
+    println!();
+    println!(
+        "{:<24} {:>7} {:>7} {:>11} {:>10} {:>8} {:>8} {:>8} {:>9}",
+        "strategy", "opened", "closed", "equity", "realized", "brier", "roi", "dd", "rejected"
+    );
+
+    for row in report.rows {
+        println!(
+            "{:<24} {:>7} {:>7} {:>11.2} {:>10.2} {:>8.4} {:>7.2}% {:>7.2}% {:>9}",
+            truncate(&row.name, 24),
+            row.trades_opened,
+            row.trades_closed,
+            row.final_equity,
+            row.realized_pnl,
+            row.brier_score,
+            row.roi * 100.0,
+            row.max_drawdown * 100.0,
+            row.risk_rejected
+        );
+    }
+
+    Ok(())
+}
+
+fn stress_test(snapshots: &Path, signals: &Path, bankroll: f64) -> Result<()> {
+    let report = run_stress_test(&CompetitionConfig {
+        snapshots_path: snapshots.to_path_buf(),
+        signals_path: signals.exists().then(|| signals.to_path_buf()),
+        bankroll,
+    })?;
+
+    println!("Risk stress test");
+    println!("  snapshots: {}", snapshots.display());
+    println!("  signals: {}", signals.display());
+    println!();
+    println!(
+        "{:<22} {:>7} {:>7} {:>11} {:>10} {:>10} {:>8}",
+        "scenario", "opened", "closed", "equity", "eq_delta", "pnl_delta", "dd"
+    );
+
+    for row in report.rows {
+        println!(
+            "{:<22} {:>7} {:>7} {:>11.2} {:>10.2} {:>10.2} {:>7.2}%",
+            truncate(&row.name, 22),
+            row.trades_opened,
+            row.trades_closed,
+            row.final_equity,
+            row.equity_delta,
+            row.pnl_delta,
+            row.max_drawdown * 100.0
+        );
+        println!("  {}", row.shock);
+    }
+
+    Ok(())
+}
+
 pub fn run() -> Result<()> {
     let cli = Cli::parse();
 
@@ -406,6 +490,16 @@ pub fn run() -> Result<()> {
             max_spread,
             max_open_positions,
         ),
+        Commands::CompareStrategies {
+            snapshots,
+            signals,
+            bankroll,
+        } => compare_strategies(&snapshots, &signals, bankroll),
+        Commands::StressTest {
+            snapshots,
+            signals,
+            bankroll,
+        } => stress_test(&snapshots, &signals, bankroll),
         Commands::SyncSignals {
             source,
             out,

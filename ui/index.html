@@ -20,10 +20,12 @@
         <nav class="nav">
           <a href="#overview">Overview</a>
           <a href="#decisions">Decision Engine</a>
+          <a href="#explainability">Explainability</a>
           <a href="#signals">External Signals</a>
           <a href="#markets">Market Universe</a>
           <a href="#backtest">Backtest</a>
           <a href="#evaluation">Evaluation</a>
+          <a href="#competition">Strategy Lab</a>
         </nav>
 
         <div class="operator-card">
@@ -131,6 +133,16 @@
           </div>
         </section>
 
+        <section class="panel" id="explainability">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">Decision audit</p>
+              <h3>Why the bot trades</h3>
+            </div>
+          </div>
+          <div id="explainability-cards" class="explain-grid"></div>
+        </section>
+
         <section class="split" id="signals">
           <article class="panel">
             <div class="panel-head">
@@ -230,6 +242,29 @@
               </div>
             </div>
             <div id="edge-buckets" class="bucket-grid"></div>
+          </article>
+        </section>
+
+        <section class="split" id="competition">
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">Ablation study</p>
+                <h3>Strategy comparison</h3>
+              </div>
+              <button class="ghost-button" id="refresh-comparison">Refresh comparison</button>
+            </div>
+            <div id="strategy-comparison" class="mini-table"></div>
+          </article>
+
+          <article class="panel accent-panel">
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">Risk lab</p>
+                <h3>Stress test</h3>
+              </div>
+            </div>
+            <div id="stress-test" class="bucket-grid"></div>
           </article>
         </section>
       </main>
