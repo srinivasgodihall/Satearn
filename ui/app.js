@@ -4,7 +4,10 @@ const state = {
   marketCategory: "",
   marketSearch: "",
   signalResponse: null,
-  navFloating: localStorage.getItem("satearn-nav-floating") === "true",
+  navFloating:
+    localStorage.getItem("satearn-nav-floating-v2") === null
+      ? true
+      : localStorage.getItem("satearn-nav-floating-v2") === "true",
   navCollapsed: localStorage.getItem("satearn-nav-collapsed") === "true",
 };
 
@@ -409,41 +412,53 @@ async function loadComparison() {
       return;
     }
 
-    $("#strategy-comparison").innerHTML = `
-      <table>
-        <thead>
-          <tr>
-            <th>Strategy</th>
-            <th>Trades</th>
-            <th>Equity</th>
-            <th>Brier</th>
-            <th>ROI</th>
-            <th>Drawdown</th>
-            <th>Rejected</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${data.rows
-            .map(
-              (row) => `
-                <tr>
-                  <td>
-                    <strong>${escapeHtml(row.name)}</strong>
-                    <span class="subtext">${escapeHtml(row.description)}</span>
-                  </td>
-                  <td>${compact(row.trades_opened)}<span class="subtext">${compact(row.trades_closed)} closed</span></td>
-                  <td>${money.format(row.final_equity)}<span class="subtext">${money.format(row.realized_pnl)} realized</span></td>
-                  <td>${row.brier_score.toFixed(4)}</td>
-                  <td>${pct.format(row.roi)}</td>
-                  <td>${pct.format(row.max_drawdown)}</td>
-                  <td>${compact(row.risk_rejected)}</td>
-                </tr>
-              `,
-            )
-            .join("")}
-        </tbody>
-      </table>
-    `;
+    const bestEquity = Math.max(...data.rows.map((row) => row.final_equity));
+    $("#strategy-comparison").innerHTML = data.rows
+      .map((row) => {
+        const isBest = row.final_equity === bestEquity;
+        return `
+          <article class="strategy-card ${isBest ? "best" : ""}">
+            <div class="strategy-card-head">
+              <div>
+                <p class="eyebrow">${isBest ? "Best equity" : "Strategy variant"}</p>
+                <h4>${escapeHtml(row.name)}</h4>
+              </div>
+              <span class="strategy-chip">${compact(row.trades_opened)} opened</span>
+            </div>
+            <p>${escapeHtml(row.description)}</p>
+            <div class="strategy-metrics">
+              <div>
+                <span>Final equity</span>
+                <strong>${money.format(row.final_equity)}</strong>
+              </div>
+              <div>
+                <span>Realized PnL</span>
+                <strong>${money.format(row.realized_pnl)}</strong>
+              </div>
+              <div>
+                <span>ROI</span>
+                <strong>${pct.format(row.roi)}</strong>
+              </div>
+              <div>
+                <span>Brier</span>
+                <strong>${row.brier_score.toFixed(4)}</strong>
+              </div>
+              <div>
+                <span>Drawdown</span>
+                <strong>${pct.format(row.max_drawdown)}</strong>
+              </div>
+              <div>
+                <span>Risk rejected</span>
+                <strong>${compact(row.risk_rejected)}</strong>
+              </div>
+            </div>
+            <div class="strategy-footnote">
+              ${compact(row.trades_closed)} closed | ${compact(row.trade_candidates)} candidates | hit ${pct.format(row.hit_rate)}
+            </div>
+          </article>
+        `;
+      })
+      .join("");
   } catch (error) {
     renderError("#strategy-comparison", error);
   }
@@ -663,7 +678,7 @@ function initSidebarControls() {
     collapseButton.setAttribute("aria-pressed", String(state.navCollapsed));
     modeButton.setAttribute("aria-pressed", String(state.navFloating));
     localStorage.setItem("satearn-nav-collapsed", String(state.navCollapsed));
-    localStorage.setItem("satearn-nav-floating", String(state.navFloating));
+    localStorage.setItem("satearn-nav-floating-v2", String(state.navFloating));
   };
 
   const savedLeft = localStorage.getItem("satearn-nav-left");

@@ -96,6 +96,8 @@ select {
   z-index: 20;
   width: 310px;
   max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
 }
 
 .shell.nav-floating.nav-collapsed .sidebar {
@@ -863,6 +865,117 @@ td {
   min-width: 0;
 }
 
+.competition-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(340px, 0.65fr);
+  gap: 22px;
+  min-width: 0;
+}
+
+.competition-grid > * {
+  min-width: 0;
+}
+
+.strategy-panel {
+  overflow: visible;
+}
+
+.strategy-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 14px;
+}
+
+.strategy-card {
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+  background:
+    linear-gradient(145deg, rgba(255, 250, 240, 0.96), rgba(235, 226, 205, 0.7)),
+    rgba(255, 250, 240, 0.86);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: 0 14px 26px rgba(23, 21, 15, 0.07);
+}
+
+.strategy-card.best {
+  border-color: rgba(16, 107, 59, 0.45);
+  box-shadow:
+    0 14px 28px rgba(23, 21, 15, 0.09),
+    inset 0 0 0 1px rgba(120, 240, 140, 0.38);
+}
+
+.strategy-card-head {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.strategy-card h4 {
+  margin: 0;
+  font-family: "Newsreader", Georgia, serif;
+  font-size: clamp(1.35rem, 2.2vw, 1.75rem);
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+
+.strategy-card p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.strategy-chip {
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 800;
+  background: rgba(120, 240, 140, 0.42);
+  border-radius: 999px;
+}
+
+.strategy-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.strategy-metrics div {
+  min-width: 0;
+  padding: 10px;
+  background: rgba(23, 21, 15, 0.05);
+  border-radius: var(--radius-sm);
+}
+
+.strategy-metrics span,
+.strategy-metrics strong {
+  display: block;
+}
+
+.strategy-metrics span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.strategy-metrics strong {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+  font-size: clamp(1.05rem, 2vw, 1.45rem);
+  line-height: 1;
+}
+
+.strategy-footnote {
+  padding-top: 2px;
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
 .bucket-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -940,7 +1053,8 @@ td {
   }
 
   .hero,
-  .split {
+  .split,
+  .competition-grid {
     grid-template-columns: 1fr;
   }
 
@@ -976,6 +1090,7 @@ td {
   .market-grid,
   .explain-grid,
   .action-mix,
+  .strategy-grid,
   .bucket-grid {
     grid-template-columns: 1fr;
   }
