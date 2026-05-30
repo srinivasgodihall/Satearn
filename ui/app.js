@@ -288,26 +288,62 @@ async function loadBacktest() {
   setLoading("#backtest-summary", "Running replay");
   try {
     const data = await fetchJson("/api/backtest", {
-      min_liquidity: 25000,
-      max_spread: 0.1,
+      min_edge: $("#bt-min-edge").value,
+      min_liquidity: $("#bt-min-liquidity").value,
+      max_spread: $("#bt-max-spread").value,
       max_open_positions: 8,
     });
     const s = data.summary;
+    const d = data.diagnostics;
     $("#backtest-summary").innerHTML = [
       metric("Final equity", money.format(s.final_equity), `${edge(s.unrealized_pnl)} unrealized PnL`),
       metric("Opened", compact(s.trades_opened), `${compact(s.trades_closed)} closed`),
+      metric("Evaluated", compact(s.decisions_evaluated), `${compact(d.trade_candidates)} strategy candidates`),
       metric("Drawdown", pct.format(s.max_drawdown), "Peak-to-trough replay"),
-      metric("Win rate", pct.format(s.win_rate), `${compact(s.open_positions)} open positions`),
       metric("Exposure", money.format(s.open_exposure), `${compact(s.unique_markets_seen)} markets seen`),
     ].join("");
+    renderBacktestDiagnostics(data);
     renderEquityChart(data.checkpoints);
     renderBacktestTrades(data.trades);
     renderEvaluation(data);
   } catch (error) {
     renderError("#backtest-summary", error);
+    renderError("#backtest-diagnostics", error);
     $("#equity-chart").innerHTML = "";
     renderError("#evaluation-summary", error);
   }
+}
+
+function renderBacktestDiagnostics(data) {
+  const node = $("#backtest-diagnostics");
+  const s = data.summary;
+  const d = data.diagnostics;
+
+  if (s.trades_opened > 0) {
+    node.innerHTML = `
+      <article class="diagnostic-card good">
+        <strong>${compact(s.trades_opened)} trades opened</strong>
+        <span>${compact(d.risk_rejected)} candidates were blocked by risk filters.</span>
+      </article>
+    `;
+    return;
+  }
+
+  const reasons = d.rejection_reasons || [];
+  const reasonHtml = reasons.length
+    ? reasons
+        .map((row) => `<li><strong>${compact(row.count)}</strong> ${escapeHtml(row.reason)}</li>`)
+        .join("")
+    : `<li><strong>${compact(d.strategy_no_trade)}</strong> did not clear strategy edge threshold</li>`;
+
+  node.innerHTML = `
+    <article class="diagnostic-card warning">
+      <p class="eyebrow">Why this chart is flat</p>
+      <strong>No trades opened in this replay</strong>
+      <span>The engine evaluated ${compact(s.decisions_evaluated)} market snapshots. ${compact(d.trade_candidates)} became strategy candidates, and ${compact(d.risk_rejected)} were blocked by risk.</span>
+      <ul>${reasonHtml}</ul>
+    </article>
+  `;
 }
 
 function renderEvaluation(data) {
@@ -438,6 +474,9 @@ function bindControls() {
   });
   ["#market-category", "#market-search"].forEach((selector) => {
     $(selector).addEventListener("input", debounce(loadMarkets, 220));
+  });
+  ["#bt-min-edge", "#bt-min-liquidity", "#bt-max-spread"].forEach((selector) => {
+    $(selector).addEventListener("change", loadBacktest);
   });
 }
 

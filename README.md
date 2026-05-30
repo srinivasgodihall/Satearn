@@ -12,6 +12,8 @@
 - Quote-quality metadata for live CLOB books, including spread and combined bid/ask sanity checks.
 - Category-specific feature extraction and calibrated baseline predictors with longshot guardrails.
 - Predictor evaluation with Brier score, hit rate, ROI, edge-bucket replay, and category-level calibration views.
+- Deterministic capstone demo dataset generation for offline dashboard/backtest demos.
+- Markdown capstone report export for grading and review.
 - Optional external signal ingestion for crypto prices, macro series, sports odds, polling CSV feeds, and news/event verification.
 - SQLite snapshot storage for local research and auditability.
 - Scheduled snapshot collection from the CLI, with optional resolution syncing and SQLite persistence.
@@ -32,6 +34,7 @@
 - Local web dashboard for market inspection, signal coverage, decision telemetry, and backtest visualization.
 - Sample JSON and CSV data so the project runs immediately.
 - Basic tests.
+- GitHub Actions CI for formatting and tests.
 
 ## Project structure
 
@@ -42,7 +45,9 @@ src/
   lib.rs
   cli.rs
   dashboard.rs
+  demo.rs
   evaluation.rs
+  report.rs
   adapters/
     mod.rs
     external.rs
@@ -97,11 +102,48 @@ tests/
 - `store`: persists snapshot envelopes and normalized market rows into SQLite.
 - `execution`: defines a safe execution adapter interface and preview-only implementation.
 - `dashboard`: serves a local read-only web UI and JSON APIs over the existing Rust engine.
+- `demo`: generates deterministic offline capstone snapshots and signals.
+- `report`: exports a markdown capstone report from snapshots, signals, backtests, and evaluation metrics.
 - `cli`: provides a runnable operator surface without adding live execution.
 
 This keeps the system modular enough to extend ingestion, storage, services, and execution without mixing those concerns into the core decision logic.
 
 ## Run commands
+
+Generate deterministic capstone demo data:
+
+```bash
+cargo run -- demo-data
+```
+
+Run the capstone dashboard in one command:
+
+```bash
+cargo run -- demo
+```
+
+Then open:
+
+```text
+http://127.0.0.1:8787
+```
+
+Generate a markdown capstone report:
+
+```bash
+cargo run -- report --snapshots data/demo/snapshots --signals data/demo/signals/combined_latest.json --out reports/capstone_report.md
+```
+
+Capstone demo workflow:
+
+```bash
+cargo run -- demo-data
+cargo run -- backtest --snapshots data/demo/snapshots --signals data/demo/signals/combined_latest.json --show-trades 20
+cargo run -- report --snapshots data/demo/snapshots --signals data/demo/signals/combined_latest.json --out reports/capstone_report.md
+cargo run -- demo
+```
+
+The demo dataset is synthetic and deterministic. It is designed to prove the full system works offline: multiple snapshots, external signals, opened trades, resolved outcomes, realized PnL, Brier score, ROI, edge buckets, category performance, and dashboard visualization.
 
 Sync live Polymarket markets into a snapshot file:
 

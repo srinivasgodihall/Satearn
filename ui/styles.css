@@ -322,6 +322,10 @@ main {
   justify-content: flex-end;
 }
 
+.backtest-controls {
+  align-items: end;
+}
+
 .controls label {
   display: grid;
   gap: 5px;
@@ -562,6 +566,57 @@ td {
   overflow: hidden;
   background: rgba(23, 21, 15, 0.04);
   border-radius: var(--radius-md);
+}
+
+.diagnostic-grid {
+  margin: 14px 0;
+}
+
+.diagnostic-card {
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.diagnostic-card.warning {
+  background:
+    linear-gradient(135deg, rgba(217, 139, 43, 0.16), rgba(255, 250, 240, 0.76)),
+    rgba(255, 250, 240, 0.82);
+}
+
+.diagnostic-card.good {
+  background:
+    linear-gradient(135deg, rgba(120, 240, 140, 0.22), rgba(255, 250, 240, 0.76)),
+    rgba(255, 250, 240, 0.82);
+}
+
+.diagnostic-card strong {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 1.25rem;
+}
+
+.diagnostic-card span {
+  display: block;
+  max-width: 900px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.diagnostic-card ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+  margin: 14px 0 0;
+  list-style: none;
+}
+
+.diagnostic-card li {
+  padding: 8px 11px;
+  background: rgba(255, 250, 240, 0.82);
+  border: 1px solid var(--line);
+  border-radius: 999px;
 }
 
 .mini-table {

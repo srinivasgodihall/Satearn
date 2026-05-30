@@ -82,6 +82,20 @@ pub struct BacktestCategoryStats {
     pub win_rate: f64,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct BacktestDiagnostics {
+    pub strategy_no_trade: usize,
+    pub trade_candidates: usize,
+    pub risk_rejected: usize,
+    pub rejection_reasons: Vec<BacktestRejectionReason>,
+}
+
+#[derive(Debug, Clone)]
+pub struct BacktestRejectionReason {
+    pub reason: String,
+    pub count: usize,
+}
+
 #[derive(Debug, Clone)]
 pub struct BacktestReport {
     pub snapshot_count: usize,
@@ -103,6 +117,7 @@ pub struct BacktestReport {
     pub trade_logs: Vec<BacktestTradeLog>,
     pub category_stats: Vec<BacktestCategoryStats>,
     pub evaluation: EvaluationReport,
+    pub diagnostics: BacktestDiagnostics,
 }
 
 pub struct Backtester {
@@ -156,6 +171,9 @@ impl Backtester {
         let mut decisions_evaluated = 0;
         let mut max_equity = self.starting_bankroll;
         let mut max_drawdown: f64 = 0.0;
+        let mut strategy_no_trade = 0;
+        let mut trade_candidates = 0;
+        let mut risk_rejection_counts: HashMap<String, usize> = HashMap::new();
 
         for (snapshot, path) in snapshots {
             let mut step_decisions = 0;
@@ -194,27 +212,41 @@ impl Backtester {
                 let prediction = self.predictors.predict(category, market, &rules);
                 let decision = self.strategy.evaluate(market, &prediction);
 
-                if let Ok(approved_trade) = self.risk.approve(&portfolio, market, &decision) {
-                    portfolio.open_position(approved_trade.clone(), observed_at)?;
-                    opened_market_ids.insert(market.market_id.clone());
-                    trade_log_index.insert(market.market_id.clone(), trade_logs.len());
-                    trade_logs.push(BacktestTradeLog {
-                        market_id: market.market_id.clone(),
-                        title: market.title.clone(),
-                        category,
-                        side: approved_trade.side,
-                        opened_at: observed_at,
-                        entry_price: approved_trade.price,
-                        stake: approved_trade.stake,
-                        quantity: approved_trade.quantity,
-                        predicted_probability: approved_trade.predicted_probability,
-                        edge: approved_trade.edge,
-                        predictor: prediction.model_name,
-                        resolved_at: None,
-                        resolved_outcome: None,
-                        pnl: None,
-                    });
-                    step_opened += 1;
+                if decision.side().is_none() {
+                    strategy_no_trade += 1;
+                    continue;
+                }
+
+                trade_candidates += 1;
+
+                match self.risk.approve(&portfolio, market, &decision) {
+                    Ok(approved_trade) => {
+                        portfolio.open_position(approved_trade.clone(), observed_at)?;
+                        opened_market_ids.insert(market.market_id.clone());
+                        trade_log_index.insert(market.market_id.clone(), trade_logs.len());
+                        trade_logs.push(BacktestTradeLog {
+                            market_id: market.market_id.clone(),
+                            title: market.title.clone(),
+                            category,
+                            side: approved_trade.side,
+                            opened_at: observed_at,
+                            entry_price: approved_trade.price,
+                            stake: approved_trade.stake,
+                            quantity: approved_trade.quantity,
+                            predicted_probability: approved_trade.predicted_probability,
+                            edge: approved_trade.edge,
+                            predictor: prediction.model_name,
+                            resolved_at: None,
+                            resolved_outcome: None,
+                            pnl: None,
+                        });
+                        step_opened += 1;
+                    }
+                    Err(reason) => {
+                        *risk_rejection_counts
+                            .entry(normalize_reason(&reason))
+                            .or_default() += 1;
+                    }
                 }
             }
 
@@ -254,6 +286,13 @@ impl Backtester {
         let final_equity = portfolio.cash() + final_mark_value;
 
         let evaluation = evaluate_trade_logs(&trade_logs);
+        let risk_rejected = risk_rejection_counts.values().sum();
+        let diagnostics = BacktestDiagnostics {
+            strategy_no_trade,
+            trade_candidates,
+            risk_rejected,
+            rejection_reasons: sorted_rejection_reasons(risk_rejection_counts),
+        };
 
         Ok(BacktestReport {
             snapshot_count: snapshot_logs.len(),
@@ -275,6 +314,7 @@ impl Backtester {
             snapshot_logs,
             trade_logs,
             evaluation,
+            diagnostics,
         })
     }
 
@@ -329,6 +369,41 @@ impl Backtester {
 
         closed_count
     }
+}
+
+fn normalize_reason(reason: &str) -> String {
+    if reason.starts_with("longshot probability") {
+        "longshot probability below minimum".to_string()
+    } else if reason.starts_with("longshot confidence") {
+        "longshot confidence below minimum".to_string()
+    } else if reason.starts_with("predicted probability") {
+        "predicted probability below minimum".to_string()
+    } else if reason.starts_with("market liquidity") {
+        "market liquidity below minimum".to_string()
+    } else if reason.starts_with("max side spread") {
+        "max side spread exceeds limit".to_string()
+    } else if reason.starts_with("quote failed sanity checks") {
+        "quote failed sanity checks".to_string()
+    } else if reason.starts_with("category exposure limit") {
+        "category exposure limit reached".to_string()
+    } else {
+        reason.to_string()
+    }
+}
+
+fn sorted_rejection_reasons(counts: HashMap<String, usize>) -> Vec<BacktestRejectionReason> {
+    let mut reasons = counts
+        .into_iter()
+        .map(|(reason, count)| BacktestRejectionReason { reason, count })
+        .collect::<Vec<_>>();
+    reasons.sort_by(|left, right| {
+        right
+            .count
+            .cmp(&left.count)
+            .then_with(|| left.reason.cmp(&right.reason))
+    });
+    reasons.truncate(8);
+    reasons
 }
 
 fn evaluate_trade_logs(trade_logs: &[BacktestTradeLog]) -> EvaluationReport {

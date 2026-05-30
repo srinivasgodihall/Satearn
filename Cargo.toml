@@ -1,6 +1,6 @@
 [package]
 name = "satearn"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 description = "General Polymarket-style event trading framework with paper trading in Rust"
 

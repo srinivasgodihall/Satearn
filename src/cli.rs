@@ -6,11 +6,13 @@ use crate::{
     backtest::{BacktestConfig, BacktestReport, Backtester},
     classify::MarketClassifier,
     dashboard::{serve_blocking, DashboardConfig},
+    demo::write_demo_dataset,
     execution::{ExecutionAdapter, ExecutionOrder, PreviewExecutionAdapter},
     ingestion::MarketLoader,
     paper::{PaperTrader, SimulationConfig},
     portfolio::{Portfolio, RiskEngine, RiskLimits},
     predictors::{Prediction, PredictorRegistry},
+    report::{write_capstone_report, ReportConfig},
     resolution::{apply_resolutions, collect_unresolved_market_ids, ResolutionApplyOptions},
     rules::{ParsedRuleMetadata, RuleParser},
     schema::{Market, MarketCategory},
@@ -48,6 +50,38 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    DemoData {
+        #[arg(long, default_value = "data/demo")]
+        out_dir: PathBuf,
+    },
+    Demo {
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        #[arg(long, default_value_t = 8787)]
+        port: u16,
+        #[arg(long, default_value = "data/demo")]
+        out_dir: PathBuf,
+    },
+    Report {
+        #[arg(long, default_value = "data/demo/snapshots")]
+        snapshots: PathBuf,
+        #[arg(long, default_value = "data/demo/signals/combined_latest.json")]
+        signals: PathBuf,
+        #[arg(long, default_value = "reports/capstone_report.md")]
+        out: PathBuf,
+        #[arg(long, default_value_t = 10_000.0)]
+        bankroll: f64,
+        #[arg(long, default_value_t = 10_000.0)]
+        min_liquidity: f64,
+        #[arg(long, default_value_t = 0.03)]
+        min_edge: f64,
+        #[arg(long, default_value_t = 0.02)]
+        execution_buffer: f64,
+        #[arg(long, default_value_t = 0.25)]
+        max_spread: f64,
+        #[arg(long, default_value_t = 12)]
+        max_open_positions: usize,
+    },
     SyncSignals {
         #[arg(long, value_enum)]
         source: SignalSourceArg,
@@ -267,10 +301,111 @@ enum SignalSourceArg {
     BusinessNews,
 }
 
+fn demo_data(out_dir: &Path) -> Result<()> {
+    let summary = write_demo_dataset(out_dir)?;
+
+    println!("Generated capstone demo dataset");
+    println!("  root: {}", summary.root.display());
+    println!("  snapshots: {}", summary.snapshots_dir.display());
+    println!("  signals: {}", summary.signals_dir.display());
+    println!("  active_snapshot: {}", summary.active_snapshot.display());
+    println!("  combined_signals: {}", summary.combined_signals.display());
+    println!("  snapshot_count: {}", summary.snapshot_count);
+    println!("  market_count: {}", summary.market_count);
+    println!("  signal_count: {}", summary.signal_count);
+    println!();
+    println!("Run the dashboard with:");
+    println!(
+        "  cargo run -- serve-ui --data {} --signals {} --snapshots {}",
+        summary.active_snapshot.display(),
+        summary.combined_signals.display(),
+        summary.snapshots_dir.display()
+    );
+
+    Ok(())
+}
+
+fn demo_ui(host: String, port: u16, out_dir: &Path) -> Result<()> {
+    let summary = write_demo_dataset(out_dir)?;
+    println!("Generated capstone demo dataset");
+    println!("  root: {}", summary.root.display());
+    println!("  open: http://{}:{}", host, port);
+
+    serve_blocking(DashboardConfig {
+        host,
+        port,
+        data_path: summary.active_snapshot,
+        signals_path: Some(summary.combined_signals),
+        snapshots_path: summary.snapshots_dir,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn report(
+    snapshots: &Path,
+    signals: &Path,
+    out: &Path,
+    bankroll: f64,
+    min_liquidity: f64,
+    min_edge: f64,
+    execution_buffer: f64,
+    max_spread: f64,
+    max_open_positions: usize,
+) -> Result<()> {
+    let summary = write_capstone_report(&ReportConfig {
+        snapshots_path: snapshots.to_path_buf(),
+        signals_path: signals.exists().then(|| signals.to_path_buf()),
+        out_path: out.to_path_buf(),
+        bankroll,
+        min_liquidity,
+        min_edge,
+        execution_buffer,
+        max_spread,
+        max_open_positions,
+    })?;
+
+    println!("Generated capstone report");
+    println!("  output: {}", summary.out_path.display());
+    println!("  snapshots: {}", summary.snapshot_count);
+    println!("  markets: {}", summary.market_count);
+    println!("  trades_opened: {}", summary.trades_opened);
+    println!("  trades_closed: {}", summary.trades_closed);
+    println!("  final_equity: {:.2}", summary.final_equity);
+
+    Ok(())
+}
+
 pub fn run() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
+        Commands::DemoData { out_dir } => demo_data(&out_dir),
+        Commands::Demo {
+            host,
+            port,
+            out_dir,
+        } => demo_ui(host, port, &out_dir),
+        Commands::Report {
+            snapshots,
+            signals,
+            out,
+            bankroll,
+            min_liquidity,
+            min_edge,
+            execution_buffer,
+            max_spread,
+            max_open_positions,
+        } => report(
+            &snapshots,
+            &signals,
+            &out,
+            bankroll,
+            min_liquidity,
+            min_edge,
+            execution_buffer,
+            max_spread,
+            max_open_positions,
+        ),
         Commands::SyncSignals {
             source,
             out,
@@ -1341,6 +1476,15 @@ fn print_backtest_report(report: &BacktestReport, show_trades: usize) {
     );
     println!("  unique_markets_seen: {}", report.unique_markets_seen);
     println!("  decisions_evaluated: {}", report.decisions_evaluated);
+    println!(
+        "  strategy_no_trade: {}",
+        report.diagnostics.strategy_no_trade
+    );
+    println!(
+        "  trade_candidates: {}",
+        report.diagnostics.trade_candidates
+    );
+    println!("  risk_rejected: {}", report.diagnostics.risk_rejected);
     println!("  trades_opened: {}", report.trades_opened);
     println!("  trades_closed: {}", report.trades_closed);
     println!("  final_cash: {:.2}", report.final_cash);
@@ -1407,6 +1551,14 @@ fn print_backtest_report(report: &BacktestReport, show_trades: usize) {
                     row.roi * 100.0
                 );
             }
+        }
+    }
+
+    if report.trades_opened == 0 && !report.diagnostics.rejection_reasons.is_empty() {
+        println!();
+        println!("Why no trades opened");
+        for row in &report.diagnostics.rejection_reasons {
+            println!("  {}: {}", row.count, row.reason);
         }
     }
 

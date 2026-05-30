@@ -186,9 +186,24 @@
               <p class="eyebrow">Historical replay</p>
               <h3>Backtest telemetry</h3>
             </div>
-            <button class="ghost-button" id="refresh-backtest">Run backtest view</button>
+            <div class="controls backtest-controls">
+              <label>
+                Min edge
+                <input id="bt-min-edge" type="number" min="0" max="0.2" step="0.005" value="0.03" />
+              </label>
+              <label>
+                Min liquidity
+                <input id="bt-min-liquidity" type="number" min="0" step="1000" value="25000" />
+              </label>
+              <label>
+                Max spread
+                <input id="bt-max-spread" type="number" min="0" max="1" step="0.01" value="0.10" />
+              </label>
+              <button class="ghost-button" id="refresh-backtest">Run backtest view</button>
+            </div>
           </div>
           <div id="backtest-summary" class="metric-grid compact"></div>
+          <div id="backtest-diagnostics" class="diagnostic-grid"></div>
           <div class="chart-card">
             <svg id="equity-chart" viewBox="0 0 900 240" role="img" aria-label="Backtest equity chart"></svg>
           </div>

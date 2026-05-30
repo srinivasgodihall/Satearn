@@ -2,5 +2,7 @@ target/
 .env
 data/snapshots/*.json
 data/signals/*.json
+data/demo/
 data/*.sqlite
 data/*.sqlite-*
+reports/

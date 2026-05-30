@@ -312,6 +312,7 @@ pub struct BacktestQuery {
 #[derive(Debug, Serialize)]
 pub struct BacktestUiResponse {
     summary: BacktestSummary,
+    diagnostics: BacktestDiagnosticsRow,
     evaluation: BacktestEvaluation,
     evaluation_categories: Vec<BacktestEvaluationCategory>,
     edge_buckets: Vec<BacktestEdgeBucket>,
@@ -324,6 +325,7 @@ pub struct BacktestUiResponse {
 pub struct BacktestSummary {
     snapshot_count: usize,
     unique_markets_seen: usize,
+    decisions_evaluated: usize,
     trades_opened: usize,
     trades_closed: usize,
     final_cash: f64,
@@ -334,6 +336,20 @@ pub struct BacktestSummary {
     win_rate: f64,
     open_positions: usize,
     open_exposure: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BacktestDiagnosticsRow {
+    strategy_no_trade: usize,
+    trade_candidates: usize,
+    risk_rejected: usize,
+    rejection_reasons: Vec<BacktestRejectionReasonRow>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BacktestRejectionReasonRow {
+    reason: String,
+    count: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -615,6 +631,7 @@ fn build_backtest(state: &DashboardState, query: &BacktestQuery) -> Result<Backt
         summary: BacktestSummary {
             snapshot_count: report.snapshot_count,
             unique_markets_seen: report.unique_markets_seen,
+            decisions_evaluated: report.decisions_evaluated,
             trades_opened: report.trades_opened,
             trades_closed: report.trades_closed,
             final_cash: report.final_cash,
@@ -625,6 +642,20 @@ fn build_backtest(state: &DashboardState, query: &BacktestQuery) -> Result<Backt
             win_rate: report.win_rate,
             open_positions: report.open_positions,
             open_exposure: report.open_exposure,
+        },
+        diagnostics: BacktestDiagnosticsRow {
+            strategy_no_trade: report.diagnostics.strategy_no_trade,
+            trade_candidates: report.diagnostics.trade_candidates,
+            risk_rejected: report.diagnostics.risk_rejected,
+            rejection_reasons: report
+                .diagnostics
+                .rejection_reasons
+                .into_iter()
+                .map(|row| BacktestRejectionReasonRow {
+                    reason: row.reason,
+                    count: row.count,
+                })
+                .collect(),
         },
         evaluation: BacktestEvaluation {
             closed_trades: report.evaluation.closed_trades,
