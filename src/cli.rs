@@ -1,6 +1,7 @@
 use crate::{
     adapters::{
         external::{parse_polling_csv, ExternalDataClient},
+        kalshi::KalshiClient,
         polymarket::PolymarketClient,
     },
     backtest::{BacktestConfig, BacktestReport, Backtester},
@@ -148,6 +149,20 @@ enum Commands {
         out_dir: Option<PathBuf>,
         #[arg(long)]
         limit: Option<usize>,
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+    SyncKalshi {
+        #[arg(long, conflicts_with = "out_dir")]
+        out: Option<PathBuf>,
+        #[arg(long, conflicts_with = "out")]
+        out_dir: Option<PathBuf>,
+        #[arg(long)]
+        limit: Option<usize>,
+        #[arg(long, default_value = "open")]
+        status: String,
+        #[arg(long)]
+        series_ticker: Option<String>,
         #[arg(long)]
         db: Option<PathBuf>,
     },
@@ -534,6 +549,21 @@ pub fn run() -> Result<()> {
             limit,
             db,
         } => sync_markets(out.as_deref(), out_dir.as_deref(), limit, db.as_deref()),
+        Commands::SyncKalshi {
+            out,
+            out_dir,
+            limit,
+            status,
+            series_ticker,
+            db,
+        } => sync_kalshi(
+            out.as_deref(),
+            out_dir.as_deref(),
+            limit,
+            &status,
+            series_ticker,
+            db.as_deref(),
+        ),
         Commands::CollectSnapshots {
             out_dir,
             limit,
@@ -1045,6 +1075,99 @@ fn sync_markets(
         sync_result.normalized_market_count
     );
     println!("  skipped_markets: {}", sync_result.skipped_market_count);
+    if let Some(limit) = limit {
+        println!("  market_limit: {}", limit);
+    }
+    println!("  timestamped_output: {}", timestamped_path.display());
+    println!("  latest_output: {}", latest_path.display());
+    if let Some(db) = db {
+        println!("  database: {}", db.display());
+    }
+
+    Ok(())
+}
+
+fn sync_kalshi(
+    out: Option<&Path>,
+    out_dir: Option<&Path>,
+    limit: Option<usize>,
+    status: &str,
+    series_ticker: Option<String>,
+    db: Option<&Path>,
+) -> Result<()> {
+    let status = status.trim().to_ascii_lowercase();
+    if status.is_empty() {
+        bail!("Kalshi status must not be empty");
+    }
+
+    let client = KalshiClient::new()?
+        .with_market_limit(limit)
+        .with_status(status.clone())
+        .with_series_ticker(series_ticker.clone());
+    let sync_result = client.fetch_markets()?;
+    let snapshot = sync_result.clone().into_snapshot();
+
+    if let Some(path) = out {
+        snapshot.write_path(path)?;
+        if let Some(db) = db {
+            let mut store = SqliteStore::open(db)?;
+            store.insert_snapshot(&snapshot, Some(path))?;
+        }
+        println!("Synced Kalshi markets");
+        println!("  fetched_at: {}", sync_result.fetched_at);
+        println!("  raw_markets: {}", sync_result.raw_market_count);
+        println!(
+            "  normalized_markets: {}",
+            sync_result.normalized_market_count
+        );
+        println!("  skipped_markets: {}", sync_result.skipped_market_count);
+        println!("  status: {}", status);
+        if let Some(series_ticker) = &series_ticker {
+            println!("  series_ticker: {}", series_ticker);
+        }
+        if let Some(limit) = limit {
+            println!("  market_limit: {}", limit);
+        }
+        println!("  output: {}", path.display());
+        if let Some(db) = db {
+            println!("  database: {}", db.display());
+        }
+        return Ok(());
+    }
+
+    let directory = out_dir.unwrap_or_else(|| Path::new("data/kalshi_snapshots"));
+    std::fs::create_dir_all(directory).with_context(|| {
+        format!(
+            "failed to create Kalshi snapshot directory {}",
+            directory.display()
+        )
+    })?;
+
+    let timestamped_path = directory.join(format!(
+        "kalshi_{}.json",
+        sync_result.fetched_at.format("%Y%m%dT%H%M%SZ")
+    ));
+    let latest_path = directory.join("latest.json");
+
+    snapshot.write_path(&timestamped_path)?;
+    snapshot.write_path(&latest_path)?;
+    if let Some(db) = db {
+        let mut store = SqliteStore::open(db)?;
+        store.insert_snapshot(&snapshot, Some(&timestamped_path))?;
+    }
+
+    println!("Synced Kalshi markets");
+    println!("  fetched_at: {}", sync_result.fetched_at);
+    println!("  raw_markets: {}", sync_result.raw_market_count);
+    println!(
+        "  normalized_markets: {}",
+        sync_result.normalized_market_count
+    );
+    println!("  skipped_markets: {}", sync_result.skipped_market_count);
+    println!("  status: {}", status);
+    if let Some(series_ticker) = &series_ticker {
+        println!("  series_ticker: {}", series_ticker);
+    }
     if let Some(limit) = limit {
         println!("  market_limit: {}", limit);
     }

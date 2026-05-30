@@ -1,0 +1,47 @@
+{
+  "markets": [
+    {
+      "ticker": "KXBTC-26JUN30-T100000",
+      "event_ticker": "KXBTC-26JUN30",
+      "series_ticker": "KXBTC",
+      "market_type": "binary",
+      "title": "Will Bitcoin be above $100,000 on Jun 30, 2026?",
+      "subtitle": "Bitcoin above $100,000",
+      "yes_sub_title": "Above $100,000",
+      "no_sub_title": "Not above $100,000",
+      "category": "Crypto",
+      "close_time": "2026-06-30T23:59:00Z",
+      "status": "open",
+      "yes_bid_dollars": "0.4300",
+      "yes_ask_dollars": "0.4500",
+      "no_bid_dollars": "0.5500",
+      "no_ask_dollars": "0.5700",
+      "liquidity_dollars": "25000.00",
+      "volume_fp": "100000.00",
+      "rules_primary": "This market resolves to Yes if Bitcoin is above $100,000 at the specified time.",
+      "rules_secondary": "Kalshi official settlement rules apply."
+    },
+    {
+      "ticker": "KXDEM-28NOM-AOC",
+      "event_ticker": "KXDEM-28NOM",
+      "series_ticker": "KXDEM",
+      "market_type": "binary",
+      "title": "Will Alexandria Ocasio-Cortez win the 2028 Democratic presidential nomination?",
+      "subtitle": "2028 Democratic presidential nomination",
+      "yes_sub_title": "AOC",
+      "no_sub_title": "Not AOC",
+      "category": "Elections",
+      "close_time": "2028-08-31T23:59:00Z",
+      "status": "open",
+      "yes_bid_dollars": 0.08,
+      "yes_ask_dollars": 0.09,
+      "no_bid_dollars": 0.91,
+      "no_ask_dollars": 0.92,
+      "liquidity_dollars": 75000,
+      "volume_fp": 210000,
+      "rules_primary": "This market resolves to Yes if the candidate wins the Democratic nomination.",
+      "rules_secondary": "Resolution is based on the official party nominee."
+    }
+  ],
+  "cursor": "next-cursor"
+}

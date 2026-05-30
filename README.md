@@ -7,6 +7,7 @@
 - Normalized Polymarket-style market schema with metadata, pricing, liquidity, timing, and settlement fields.
 - JSON and CSV ingestion from local sample data.
 - Live Polymarket market syncing via the public Gamma and CLOB APIs.
+- Live Kalshi market syncing via the public market data API.
 - Timestamped JSON snapshot storage for synced markets.
 - Resolution syncing for saved snapshots using closed Polymarket Gamma market outcome prices.
 - Quote-quality metadata for live CLOB books, including spread and combined bid/ask sanity checks.
@@ -53,6 +54,7 @@ src/
   adapters/
     mod.rs
     external.rs
+    kalshi.rs
     polymarket.rs
   backtest.rs
   calibration.rs
@@ -87,6 +89,7 @@ tests/
 
 - `ingestion`: reads local market snapshots from JSON or CSV and converts them into the normalized `Market` schema.
 - `adapters/polymarket`: fetches live Polymarket market discovery data from Gamma and tradable quotes from the CLOB.
+- `adapters/kalshi`: fetches public Kalshi market data and normalizes it into the same internal `Market` schema.
 - `adapters/external`: fetches or parses external reference data such as CoinGecko prices, BLS macro series, sportsbook odds, polling CSVs, and news articles into normalized signals.
 - `snapshots`: stores and reads timestamped snapshot envelopes while keeping compatibility with plain `Vec<Market>` JSON files.
 - `schema`: holds the shared market model, categories, binary sides, and outcomes.
@@ -180,10 +183,36 @@ Write both a timestamped snapshot and `latest.json` into a directory:
 cargo run -- sync-markets --out-dir data/snapshots
 ```
 
+Sync live Kalshi markets into a separate snapshot directory:
+
+```bash
+cargo run -- sync-kalshi --limit 100 --out-dir data/kalshi_snapshots
+```
+
+Inspect or decide against the Kalshi snapshot using the same core engine:
+
+```bash
+cargo run -- inspect --data data/kalshi_snapshots/latest.json --limit 10
+cargo run -- decide --data data/kalshi_snapshots/latest.json --table --top 20 --min-liquidity 10000 --max-spread 0.25 --require-valid-quote
+```
+
+Filter Kalshi syncs by status or series ticker:
+
+```bash
+cargo run -- sync-kalshi --status settled --limit 100 --out-dir data/kalshi_snapshots
+cargo run -- sync-kalshi --series-ticker KXBTC --limit 50 --out-dir data/kalshi_snapshots
+```
+
 Sync and store the snapshot in SQLite:
 
 ```bash
 cargo run -- sync-markets --limit 100 --out-dir data/snapshots --db data/satearn.sqlite
+```
+
+Sync and store Kalshi snapshots in SQLite:
+
+```bash
+cargo run -- sync-kalshi --limit 100 --out-dir data/kalshi_snapshots --db data/satearn.sqlite
 ```
 
 Collect snapshots repeatedly:
@@ -326,6 +355,7 @@ List locally stored snapshots:
 
 ```bash
 cargo run -- snapshots --dir data/snapshots
+cargo run -- snapshots --dir data/kalshi_snapshots
 ```
 
 Persist existing snapshots into SQLite:
@@ -396,6 +426,15 @@ cargo run -- classify --data data/snapshots/live_test.json
 cargo run -- decide --data data/snapshots/live_test.json --table --top 10
 cargo run -- simulate --data data/snapshots/live_test.json
 cargo run -- backtest --snapshots data/snapshots
+```
+
+Use a Kalshi snapshot instead:
+
+```bash
+cargo run -- sync-kalshi --limit 100 --out-dir data/kalshi_snapshots
+cargo run -- inspect --data data/kalshi_snapshots/latest.json --limit 10
+cargo run -- decide --data data/kalshi_snapshots/latest.json --table --top 20
+cargo run -- simulate --data data/kalshi_snapshots/latest.json
 ```
 
 Run tests:
@@ -600,3 +639,4 @@ cargo run -- store-signals --signals data/signals --db data/satearn.sqlite
 - V1 does **not** place live orders.
 - V1 does **not** use Anchor.
 - If onchain or API execution is added later, it should live in a separate adapter layer rather than the strategy core.
+- `sync-kalshi` uses `https://external-api.kalshi.com/trade-api/v2/markets`. Kalshi top-of-book fields are already dollar probabilities like `0.5600`; when a side is missing, the adapter uses binary complement math only when the opposite bid/ask is available and marks incomplete quotes in `quote.warning`.
