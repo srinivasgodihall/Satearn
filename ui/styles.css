@@ -24,11 +24,13 @@
 
 html {
   scroll-behavior: smooth;
+  overflow-x: hidden;
 }
 
 body {
   margin: 0;
   min-height: 100vh;
+  overflow-x: hidden;
   color: var(--ink);
   font-family: "Space Grotesk", "Aptos", sans-serif;
   background:
@@ -57,7 +59,7 @@ select {
 
 .shell {
   display: grid;
-  grid-template-columns: 310px minmax(0, 1fr);
+  grid-template-columns: minmax(260px, 310px) minmax(0, 1fr);
   gap: 26px;
   width: min(1680px, calc(100% - 32px));
   margin: 0 auto;
@@ -67,6 +69,7 @@ select {
 .sidebar {
   position: sticky;
   top: 18px;
+  min-width: 0;
   height: calc(100vh - 36px);
   padding: 26px;
   color: #f5eedf;
@@ -169,6 +172,7 @@ select {
 main {
   display: grid;
   gap: 22px;
+  min-width: 0;
 }
 
 .hero {
@@ -176,6 +180,7 @@ main {
   grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.65fr);
   gap: 22px;
   align-items: stretch;
+  min-width: 0;
   min-height: 340px;
   padding: 38px;
   overflow: hidden;
@@ -230,16 +235,18 @@ main {
 
 .metric-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
   gap: 16px;
+  min-width: 0;
 }
 
 .metric-grid.compact {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
 }
 
 .metric-card,
 .panel {
+  min-width: 0;
   background: rgba(255, 250, 240, 0.82);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -247,15 +254,29 @@ main {
 }
 
 .metric-card {
+  container-type: inline-size;
   min-height: 142px;
   padding: 22px;
+  overflow: hidden;
 }
 
 .metric-card strong {
   display: block;
-  font-size: clamp(1.9rem, 4vw, 3.3rem);
+  max-width: 100%;
+  overflow-wrap: normal;
+  white-space: nowrap;
+  font-size: clamp(1.9rem, 18cqw, 3.3rem);
   line-height: 1;
   letter-spacing: -0.06em;
+}
+
+.metric-grid.compact .metric-card {
+  min-height: 124px;
+  padding: 18px;
+}
+
+.metric-grid.compact .metric-card strong {
+  font-size: clamp(1.55rem, 24cqw, 2.55rem);
 }
 
 .metric-card span {
@@ -268,10 +289,16 @@ main {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 22px;
+  min-width: 0;
+}
+
+.split > * {
+  min-width: 0;
 }
 
 .panel {
   padding: 24px;
+  overflow: hidden;
 }
 
 .accent-panel {
@@ -287,6 +314,7 @@ main {
 
 .panel-head {
   display: flex;
+  flex-wrap: wrap;
   gap: 18px;
   align-items: flex-start;
   justify-content: space-between;
@@ -408,18 +436,21 @@ main {
 }
 
 .table-wrap {
-  overflow: auto;
+  width: 100%;
+  overflow-x: hidden;
 }
 
 table {
   width: 100%;
-  min-width: 1280px;
+  min-width: 0;
+  table-layout: fixed;
   border-collapse: collapse;
 }
 
 th,
 td {
-  padding: 14px 12px;
+  padding: 13px 10px;
+  overflow-wrap: anywhere;
   text-align: left;
   border-bottom: 1px solid var(--line);
 }
@@ -436,7 +467,7 @@ td {
 }
 
 .market-title {
-  max-width: 440px;
+  max-width: 100%;
   font-weight: 700;
 }
 
@@ -491,7 +522,7 @@ td {
 }
 
 .why-box {
-  max-width: 360px;
+  max-width: 100%;
 }
 
 .why-box summary {
@@ -687,11 +718,12 @@ td {
 
 .mini-table {
   margin-top: 18px;
-  overflow: auto;
+  width: 100%;
+  overflow-x: hidden;
 }
 
 .mini-table table {
-  min-width: 620px;
+  min-width: 0;
 }
 
 .bucket-grid {

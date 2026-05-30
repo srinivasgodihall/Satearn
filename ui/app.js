@@ -80,7 +80,7 @@ function actionClass(action) {
 function shortReason(value, max = 140) {
   const text = String(value || "");
   if (text.length <= max) return text;
-  return `${text.slice(0, max - 1)}…`;
+  return `${text.slice(0, max - 3)}...`;
 }
 
 function metric(label, value, subtext) {
