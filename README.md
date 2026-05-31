@@ -455,13 +455,20 @@ Serve the local dashboard:
 cargo run -- serve-ui --data data/snapshots/latest.json --signals data/signals/combined_latest.json --snapshots data/snapshots
 ```
 
+Serve the dashboard with background live market refresh:
+
+```bash
+cargo run -- serve-ui --data data/kalshi_snapshots/latest.json --snapshots data/kalshi_snapshots --live-source kalshi --live-limit 100 --live-refresh-seconds 60
+cargo run -- serve-ui --data data/snapshots/latest.json --snapshots data/snapshots --live-source polymarket --live-limit 100 --live-refresh-seconds 60
+```
+
 Then open:
 
 ```text
 http://127.0.0.1:8787
 ```
 
-The dashboard is read-only. It visualizes local snapshots, combined external signals, strategy decisions, market universe data, risk approval/rejection reasons, signal-match notes, backtest telemetry, equity curves, predictor evaluation, and edge-bucket replay; it does not place orders.
+The dashboard is read-only. It visualizes local snapshots, combined external signals, strategy decisions, market universe data, risk approval/rejection reasons, signal-match notes, backtest telemetry, equity curves, predictor evaluation, and edge-bucket replay; it does not place orders. With `--live-source`, the server periodically writes a fresh `latest.json` snapshot and the browser refreshes the main live panels every 30 seconds.
 
 ## Adding a new category-specific predictor
 

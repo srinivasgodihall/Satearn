@@ -1,4 +1,5 @@
 use crate::{
+    adapters::{kalshi::KalshiClient, polymarket::PolymarketClient},
     backtest::{BacktestConfig, Backtester},
     classify::MarketClassifier,
     competition::{
@@ -31,6 +32,8 @@ use std::{
     path::{Path, PathBuf},
     str::FromStr,
     sync::Arc,
+    thread,
+    time::Duration,
 };
 
 const INDEX_HTML: &str = include_str!("../ui/index.html");
@@ -44,6 +47,32 @@ pub struct DashboardConfig {
     pub data_path: PathBuf,
     pub signals_path: Option<PathBuf>,
     pub snapshots_path: PathBuf,
+    pub live: Option<DashboardLiveConfig>,
+}
+
+#[derive(Debug, Clone)]
+pub struct DashboardLiveConfig {
+    pub source: DashboardLiveSource,
+    pub limit: Option<usize>,
+    pub refresh_seconds: u64,
+    pub kalshi_status: String,
+    pub kalshi_series_ticker: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum DashboardLiveSource {
+    Polymarket,
+    Kalshi,
+}
+
+impl std::fmt::Display for DashboardLiveSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let label = match self {
+            Self::Polymarket => "polymarket",
+            Self::Kalshi => "kalshi",
+        };
+        write!(f, "{label}")
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -73,6 +102,11 @@ pub async fn serve(config: DashboardConfig) -> Result<()> {
         signals_path: config.signals_path,
         snapshots_path: config.snapshots_path,
     });
+
+    if let Some(live) = config.live.clone() {
+        start_live_refresher(state.clone(), live);
+    }
+
     let app = Router::new()
         .route("/", get(index))
         .route("/styles.css", get(styles))
@@ -97,10 +131,84 @@ pub async fn serve(config: DashboardConfig) -> Result<()> {
         println!("  signals: {}", signals_path.display());
     }
     println!("  snapshots: {}", snapshots_path.display());
+    if let Some(live) = config.live {
+        println!(
+            "  live: {} every {}s limit={}",
+            live.source,
+            live.refresh_seconds.max(10),
+            live.limit
+                .map(|limit| limit.to_string())
+                .unwrap_or_else(|| "none".to_string())
+        );
+    }
 
     axum::serve(listener, app)
         .await
         .context("dashboard server failed")
+}
+
+fn start_live_refresher(state: Arc<DashboardState>, live: DashboardLiveConfig) {
+    thread::spawn(move || loop {
+        match sync_live_snapshot(&state, &live) {
+            Ok(summary) => {
+                println!(
+                    "Live {} sync: {} markets -> {}",
+                    live.source,
+                    summary.market_count,
+                    summary.latest_path.display()
+                );
+            }
+            Err(error) => {
+                eprintln!("Live {} sync failed: {error:#}", live.source);
+            }
+        }
+
+        thread::sleep(Duration::from_secs(live.refresh_seconds.max(10)));
+    });
+}
+
+fn sync_live_snapshot(
+    state: &DashboardState,
+    live: &DashboardLiveConfig,
+) -> Result<LiveSyncSummary> {
+    let snapshot = match live.source {
+        DashboardLiveSource::Polymarket => PolymarketClient::new()?
+            .with_market_limit(live.limit)
+            .fetch_active_markets()?
+            .into_snapshot(),
+        DashboardLiveSource::Kalshi => KalshiClient::new()?
+            .with_market_limit(live.limit)
+            .with_status(live.kalshi_status.clone())
+            .with_series_ticker(live.kalshi_series_ticker.clone())
+            .fetch_markets()?
+            .into_snapshot(),
+    };
+
+    std::fs::create_dir_all(&state.snapshots_path).with_context(|| {
+        format!(
+            "failed to create live snapshot directory {}",
+            state.snapshots_path.display()
+        )
+    })?;
+    let timestamped_path = state.snapshots_path.join(format!(
+        "{}_{}.json",
+        live.source,
+        snapshot.fetched_at.format("%Y%m%dT%H%M%SZ")
+    ));
+
+    snapshot.write_path(&timestamped_path)?;
+    snapshot.write_path(&state.data_path)?;
+
+    Ok(LiveSyncSummary {
+        market_count: snapshot.market_count,
+        latest_path: state.data_path.clone(),
+    })
+}
+
+#[derive(Debug)]
+struct LiveSyncSummary {
+    market_count: usize,
+    latest_path: PathBuf,
 }
 
 async fn index() -> Html<&'static str> {
@@ -645,7 +753,7 @@ fn build_backtest(state: &DashboardState, query: &BacktestQuery) -> Result<Backt
             max_position_per_market: 250.0,
             max_exposure_per_category: 750.0,
             max_total_open_positions: query.max_open_positions.unwrap_or(12),
-            min_market_liquidity: query.min_liquidity.unwrap_or(10_000.0),
+            min_market_liquidity: query.min_liquidity.unwrap_or(0.0),
             min_edge_threshold: query.min_edge.unwrap_or(0.03),
             require_valid_quote: true,
             max_side_spread: Some(query.max_spread.unwrap_or(0.25)),
@@ -820,7 +928,7 @@ fn compute_decisions(state: &DashboardState, query: &DecisionQuery) -> Result<De
     let max_spread = query.max_spread;
     let only_trades = query.only_trades.unwrap_or(false);
     let risk = RiskEngine::new(RiskLimits {
-        min_market_liquidity: min_liquidity.max(10_000.0),
+        min_market_liquidity: min_liquidity,
         min_edge_threshold: query.min_edge.unwrap_or(0.03),
         require_valid_quote: query.require_valid_quote.unwrap_or(true),
         max_side_spread: Some(max_spread.unwrap_or(0.25)),

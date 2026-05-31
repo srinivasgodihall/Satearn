@@ -4,6 +4,7 @@ const state = {
   marketCategory: "",
   marketSearch: "",
   signalResponse: null,
+  autoRefreshHandle: null,
   navFloating:
     localStorage.getItem("satearn-nav-floating-v2") === null
       ? true
@@ -168,11 +169,26 @@ async function loadDecisions() {
       top: 80,
       category: $("#decision-category").value,
       min_liquidity: $("#min-liquidity").value,
+      min_edge: $("#decision-min-edge").value,
       max_spread: $("#max-spread").value,
       require_valid_quote: $("#valid-quote").checked,
+      only_trades: $("#only-trades").checked,
     });
     const rows = data.decisions;
     renderExplainability(rows);
+    if (rows.length === 0) {
+      $("#decision-rows").innerHTML = `
+        <tr>
+          <td colspan="10">
+            <div class="empty">
+              No decisions matched these filters. Lower min edge, set min liquidity to 0, relax max spread,
+              or turn off trades-only to inspect live markets.
+            </div>
+          </td>
+        </tr>
+      `;
+      return;
+    }
     $("#decision-rows").innerHTML = rows
       .map(
         (row) => `
@@ -651,7 +667,7 @@ function bindControls() {
     loadComparison();
     loadStressTest();
   });
-  ["#decision-category", "#min-liquidity", "#max-spread", "#valid-quote"].forEach((selector) => {
+  ["#decision-category", "#min-liquidity", "#decision-min-edge", "#max-spread", "#valid-quote", "#only-trades"].forEach((selector) => {
     $(selector).addEventListener("change", loadDecisions);
   });
   ["#market-category", "#market-search"].forEach((selector) => {
@@ -755,3 +771,12 @@ async function init() {
 
 bindControls();
 init();
+
+state.autoRefreshHandle = setInterval(() => {
+  Promise.allSettled([
+    loadOverview(),
+    loadDecisions(),
+    loadMarkets(),
+    loadSignals(),
+  ]);
+}, 30_000);

@@ -7,7 +7,7 @@ use crate::{
     backtest::{BacktestConfig, BacktestReport, Backtester},
     classify::MarketClassifier,
     competition::{run_strategy_comparison, run_stress_test, CompetitionConfig},
-    dashboard::{serve_blocking, DashboardConfig},
+    dashboard::{serve_blocking, DashboardConfig, DashboardLiveConfig, DashboardLiveSource},
     demo::write_demo_dataset,
     execution::{ExecutionAdapter, ExecutionOrder, PreviewExecutionAdapter},
     ingestion::MarketLoader,
@@ -319,6 +319,16 @@ enum Commands {
         signals: PathBuf,
         #[arg(long, default_value = "data/snapshots")]
         snapshots: PathBuf,
+        #[arg(long, value_enum)]
+        live_source: Option<LiveSourceArg>,
+        #[arg(long)]
+        live_limit: Option<usize>,
+        #[arg(long, default_value_t = 60)]
+        live_refresh_seconds: u64,
+        #[arg(long, default_value = "open")]
+        kalshi_status: String,
+        #[arg(long)]
+        kalshi_series_ticker: Option<String>,
     },
 }
 
@@ -331,6 +341,21 @@ enum SignalSourceArg {
     News,
     PoliticsNews,
     BusinessNews,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum LiveSourceArg {
+    Polymarket,
+    Kalshi,
+}
+
+impl From<LiveSourceArg> for DashboardLiveSource {
+    fn from(value: LiveSourceArg) -> Self {
+        match value {
+            LiveSourceArg::Polymarket => Self::Polymarket,
+            LiveSourceArg::Kalshi => Self::Kalshi,
+        }
+    }
 }
 
 fn demo_data(out_dir: &Path) -> Result<()> {
@@ -369,6 +394,7 @@ fn demo_ui(host: String, port: u16, out_dir: &Path) -> Result<()> {
         data_path: summary.active_snapshot,
         signals_path: Some(summary.combined_signals),
         snapshots_path: summary.snapshots_dir,
+        live: None,
     })
 }
 
@@ -696,12 +722,24 @@ pub fn run() -> Result<()> {
             data,
             signals,
             snapshots,
+            live_source,
+            live_limit,
+            live_refresh_seconds,
+            kalshi_status,
+            kalshi_series_ticker,
         } => serve_blocking(DashboardConfig {
             host,
             port,
             data_path: data,
             signals_path: Some(signals),
             snapshots_path: snapshots,
+            live: live_source.map(|source| DashboardLiveConfig {
+                source: source.into(),
+                limit: live_limit,
+                refresh_seconds: live_refresh_seconds,
+                kalshi_status,
+                kalshi_series_ticker,
+            }),
         }),
     }
 }
