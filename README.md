@@ -196,6 +196,12 @@ cargo run -- inspect --data data/kalshi_snapshots/latest.json --limit 10
 cargo run -- decide --data data/kalshi_snapshots/latest.json --table --top 20 --min-liquidity 10000 --max-spread 0.25 --require-valid-quote
 ```
 
+If Kalshi returns `0` liquidity for the selected markets, inspect/decide without a liquidity floor first:
+
+```bash
+cargo run -- decide --data data/kalshi_snapshots/latest.json --table --top 20 --max-spread 0.25 --require-valid-quote
+```
+
 Filter Kalshi syncs by status or series ticker:
 
 ```bash

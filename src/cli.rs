@@ -1430,6 +1430,17 @@ struct DecisionRow {
     decision: TradeDecision,
 }
 
+#[derive(Debug, Default)]
+struct DecisionFilterStats {
+    loaded: usize,
+    market_id: usize,
+    category: usize,
+    liquidity: usize,
+    quote: usize,
+    spread: usize,
+    only_trades: usize,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn decide(
     path: &Path,
@@ -1455,24 +1466,31 @@ fn decide(
     });
 
     let mut rows = Vec::new();
+    let mut stats = DecisionFilterStats::default();
 
     for market in markets {
+        stats.loaded += 1;
+
         if market_id.is_some_and(|id| market.market_id != id) {
+            stats.market_id += 1;
             continue;
         }
 
         let category = classifier.classify(&market);
         if category_filter.is_some_and(|expected| expected != category) {
+            stats.category += 1;
             continue;
         }
 
         let market = market.with_category(category);
 
         if market.liquidity < min_liquidity {
+            stats.liquidity += 1;
             continue;
         }
 
         if require_valid_quote && !market.has_valid_quote() {
+            stats.quote += 1;
             continue;
         }
 
@@ -1481,6 +1499,7 @@ fn decide(
                 .max_side_spread()
                 .is_some_and(|spread| spread <= max_spread)
             {
+                stats.spread += 1;
                 continue;
             }
         }
@@ -1490,6 +1509,7 @@ fn decide(
         let decision = strategy.evaluate(&market, &prediction);
 
         if only_trades && decision.action == TradeAction::NoTrade {
+            stats.only_trades += 1;
             continue;
         }
 
@@ -1515,7 +1535,16 @@ fn decide(
     }
 
     if rows.is_empty() {
-        bail!("no markets matched the supplied filter");
+        bail!(
+            "no markets matched the supplied filter (loaded={}, filtered_market_id={}, filtered_category={}, filtered_liquidity={}, filtered_quote={}, filtered_spread={}, filtered_only_trades={}). Try lowering --min-liquidity, relaxing --max-spread, or removing --require-valid-quote.",
+            stats.loaded,
+            stats.market_id,
+            stats.category,
+            stats.liquidity,
+            stats.quote,
+            stats.spread,
+            stats.only_trades
+        );
     }
 
     if table {

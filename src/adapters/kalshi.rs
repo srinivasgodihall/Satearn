@@ -203,8 +203,16 @@ fn normalize_market(raw_market: &KalshiMarket, fetched_at: DateTime<Utc>) -> Res
         yes_ask: prices.yes_ask,
         no_bid: prices.no_bid,
         no_ask: prices.no_ask,
-        liquidity: raw_market.liquidity_dollars.unwrap_or(0.0),
-        volume: raw_market.volume_fp.unwrap_or(0.0),
+        liquidity: raw_market
+            .liquidity_dollars
+            .or(raw_market.liquidity)
+            .unwrap_or(0.0),
+        volume: raw_market
+            .volume_fp
+            .or(raw_market.volume)
+            .or(raw_market.volume_24h_fp)
+            .or(raw_market.volume_24h)
+            .unwrap_or(0.0),
         tags,
         observed_at: Some(fetched_at),
         resolved_outcome: raw_market.result.as_deref().and_then(parse_outcome),
@@ -584,7 +592,15 @@ struct KalshiMarket {
     #[serde(default, deserialize_with = "deserialize_option_f64")]
     liquidity_dollars: Option<f64>,
     #[serde(default, deserialize_with = "deserialize_option_f64")]
+    liquidity: Option<f64>,
+    #[serde(default, deserialize_with = "deserialize_option_f64")]
     volume_fp: Option<f64>,
+    #[serde(default, deserialize_with = "deserialize_option_f64")]
+    volume: Option<f64>,
+    #[serde(default, deserialize_with = "deserialize_option_f64")]
+    volume_24h_fp: Option<f64>,
+    #[serde(default, deserialize_with = "deserialize_option_f64")]
+    volume_24h: Option<f64>,
     #[serde(default)]
     result: Option<String>,
     #[serde(default)]
@@ -664,5 +680,31 @@ mod tests {
             Some(true)
         );
         assert!(market.tags.contains(&"kalshi".to_string()));
+    }
+
+    #[test]
+    fn normalization_accepts_legacy_liquidity_and_volume_fields() {
+        let raw_market = serde_json::from_str(
+            r#"{
+                "ticker": "KXFED-26JUN-CUT",
+                "market_type": "binary",
+                "title": "Will the Fed cut rates in June 2026?",
+                "category": "Economics",
+                "close_time": "2026-06-17T18:00:00Z",
+                "yes_bid_dollars": "0.4400",
+                "yes_ask_dollars": "0.4600",
+                "no_bid_dollars": "0.5400",
+                "no_ask_dollars": "0.5600",
+                "liquidity": 12345,
+                "volume": 67890
+            }"#,
+        )
+        .unwrap();
+
+        let market = normalize_market(&raw_market, Utc::now()).unwrap();
+
+        assert_eq!(market.category, Some(MarketCategory::Macro));
+        assert_eq!(market.liquidity, 12_345.0);
+        assert_eq!(market.volume, 67_890.0);
     }
 }
